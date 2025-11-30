@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="ko">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>귀여운 퀴즈 타워 디펜스</title>
+    <link rel="stylesheet" href="style.css">
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka+One&family=Nunito:wght@400;700&display=swap"
+        rel="stylesheet">
+</head>
+
+<body>
+    <div id="main-wrapper">
+        <!-- Top Section: Game + Right Sidebar -->
+        <div id="top-section">
+            <div id="game-container">
+                <canvas id="gameCanvas"></canvas>
+
+                <!-- Game Over Modal -->
+                <div id="game-over-modal" class="hidden">
+                    <div class="modal-content">
+                        <h1>게임 오버!</h1>
+                        <p>웨이브 <span id="final-wave">0</span>까지 버텼어요!</p>
+                        <button onclick="location.reload()">다시 시작</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Sidebar -->
+            <div id="sidebar">
+                <!-- HUD Panel -->
+                <div id="hud-panel">
+                    <h2>📊 게임 정보</h2>
+                    <div class="stat-row">
+                        <span class="icon">❤️</span>
+                        <span>생명: <span id="lives">10</span></span>
+                    </div>
+                    <div class="stat-row">
+                        <span class="icon">💰</span>
+                        <span>돈: $<span id="money">100</span></span>
+                    </div>
+                    <div class="stat-row">
+                        <span class="icon">🏆</span>
+                        <span>점수: <span id="score">0</span></span>
+                    </div>
+                    <div class="stat-row">
+                        <span class="icon">🌊</span>
+                        <span>웨이브: <span id="wave">1</span></span>
+                    </div>
+                </div>
+
+                <!-- Controls Panel -->
+                <div id="controls-panel">
+                    <h2>🏗️ 타워 건설</h2>
+                    <div class="tower-select">
+                        <button class="tower-btn" data-type="basic" onclick="selectTower('basic')">
+                            <div class="tower-icon">🏹</div>
+                            <div class="tower-info">
+                                <span>기본</span>
+                                <span class="cost">$50</span>
+                            </div>
+                        </button>
+                        <button class="tower-btn" data-type="ice" onclick="selectTower('ice')">
+                            <div class="tower-icon">❄️</div>
+                            <div class="tower-info">
+                                <span>얼음</span>
+                                <span class="cost">$100</span>
+                            </div>
+                        </button>
+                        <button class="tower-btn" data-type="bomb" onclick="selectTower('bomb')">
+                            <div class="tower-icon">💣</div>
+                            <div class="tower-info">
+                                <span>폭탄</span>
+                                <span class="cost">$150</span>
+                            </div>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Bottom Section: Quiz Panel -->
+        <div id="quiz-panel">
+            <div class="quiz-header">
+                <h2>📝 퀴즈 존 - 정답 시 +10원!</h2>
+            </div>
+            <div id="quiz-content">
+                <p id="quiz-question">로딩 중...</p>
+                <div id="quiz-options">
+                    <!-- Options injected by JS -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script type="module" src="src/main.js"></script>
+</body>
+
+</html>

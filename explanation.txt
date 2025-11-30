@@ -1,0 +1,3930 @@
+지금 몬스터 들이 모여 들고 있습니다. 빗발치는 화살! 화려한 마법! 강력한 폭발! 의 시간이 돌아왔습니다.
+강력한 타워로 방어선을 구축하고 왕국을 수호하세요 왕국의 운명이 당신 손에 달려 있습니다.
+지금 디펜스 게임의 베스트 셀러 타워 디펜스 게임을 무료로 플레이 하세요
+
+[특징]
+- 다양한 테마로 제작된 25개 맵
+
+콘텐츠로 건너뛰기
+채팅 기록
+
+
+
+나의 말:
+타워디펜스 게임을 만들어줘. 그래픽은 대충 볼만한 수준으로 해서
+ChatGPT의 말:
+
+15s 동안 생각함
+바로 굴러가는 심플 타워디펜스 하나 만들어볼게요.
+아래 코드를 tower-defense.html 같은 이름으로 저장한 뒤 브라우저로 열면 됩니다.
+
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <title>간단 타워디펜스</title>
+  <style>
+    body {
+      margin: 0;
+      background: #222;
+      color: #eee;
+      font-family: system-ui, sans-serif;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+    }
+    #wrap {
+      background: #111;
+      padding: 8px;
+      border-radius: 8px;
+      box-shadow: 0 0 20px rgba(0,0,0,.6);
+    }
+    canvas {
+      display: block;
+      background: #2b3a2f;
+      border-radius: 4px;
+    }
+    .info {
+      font-size: 14px;
+      margin-bottom: 4px;
+    }
+  </style>
+</head>
+<body>
+<div id="wrap">
+  <div class="info">
+    클릭으로 타워 설치 (50골드). 적이 오른쪽 끝에 닿으면 체력 감소.
+  </div>
+  <canvas id="game" width="900" height="540"></canvas>
+</div>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+// --- 게임 상태 ---
+let lives = 20;
+let money = 100;
+let score = 0;
+let wave = 1;
+let spawnTimer = 0;
+let spawnInterval = 1.4;
+let enemies = [];
+let towers = [];
+let lastTime = performance.now();
+const bullets = [];
+
+// 경로(꺾이는 포인트들)
+const path = [
+  {x: -40, y: 260},
+  {x: 200, y: 260},
+  {x: 200, y: 120},
+  {x: 650, y: 120},
+  {x: 650, y: 380},
+  {x: 940, y: 380}
+];
+
+function spawnEnemy() {
+  const hpBase = 20 + wave * 4;
+  enemies.push({
+    x: path[0].x,
+    y: path[0].y,
+    hp: hpBase,
+    maxHp: hpBase,
+    speed: 60 + wave * 4,
+    pathIndex: 0
+  });
+}
+
+function updateEnemy(e, dt) {
+  const target = path[e.pathIndex + 1];
+  if (!target) return;
+  const dx = target.x - e.x;
+  const dy = target.y - e.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist < e.speed * dt) {
+    e.x = target.x;
+    e.y = target.y;
+    e.pathIndex++;
+    if (e.pathIndex >= path.length - 1) {
+      // 끝 도달
+      lives--;
+      e.dead = true;
+    }
+  } else {
+    e.x += (dx / dist) * e.speed * dt;
+    e.y += (dy / dist) * e.speed * dt;
+  }
+}
+
+function placeTower(x, y) {
+  if (money < 50) return;
+  towers.push({
+    x, y,
+    range: 140,
+    fireRate: 0.6,
+    cooldown: 0
+  });
+  money -= 50;
+}
+
+canvas.addEventListener("click", (ev) => {
+  const rect = canvas.getBoundingClientRect();
+  const x = ev.clientX - rect.left;
+  const y = ev.clientY - rect.top;
+  // 너무 경로에 가까운 곳은 설치 방지
+  if (distanceToPath(x, y) < 35) return;
+  placeTower(x, y);
+});
+
+function distanceToPath(x, y) {
+  let minD = Infinity;
+  for (let i = 0; i < path.length - 1; i++) {
+    const a = path[i], b = path[i+1];
+    const d = pointToSegmentDist(x, y, a.x, a.y, b.x, b.y);
+    if (d < minD) minD = d;
+  }
+  return minD;
+}
+
+function pointToSegmentDist(px, py, x1, y1, x2, y2) {
+  const dx = x2 - x1, dy = y2 - y1;
+  const len2 = dx*dx + dy*dy;
+  if (len2 === 0) return Math.hypot(px-x1, py-y1);
+  let t = ((px-x1)*dx + (py-y1)*dy) / len2;
+  t = Math.max(0, Math.min(1, t));
+  const lx = x1 + t*dx, ly = y1 + t*dy;
+  return Math.hypot(px-lx, py-ly);
+}
+
+function updateTower(t, dt) {
+  t.cooldown -= dt;
+  if (t.cooldown > 0) return;
+  // 가장 가까운 적 찾기
+  let best = null, bestDist = Infinity;
+  for (const e of enemies) {
+    if (e.dead) continue;
+    const d = Math.hypot(e.x - t.x, e.y - t.y);
+    if (d < t.range && d < bestDist) {
+      bestDist = d;
+      best = e;
+    }
+  }
+  if (best) {
+    // 총알 생성
+    bullets.push({
+      x: t.x,
+      y: t.y,
+      target: best,
+      speed: 420,
+      damage: 12 + wave * 1.2
+    });
+    t.cooldown = t.fireRate;
+  }
+}
+
+function updateBullet(b, dt) {
+  if (!b.target || b.target.dead) { b.dead = true; return; }
+  const dx = b.target.x - b.x;
+  const dy = b.target.y - b.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist < b.speed * dt) {
+    // 히트
+    b.target.hp -= b.damage;
+    if (b.target.hp <= 0 && !b.target.dead) {
+      b.target.dead = true;
+      score += 10;
+      money += 15;
+    }
+    b.dead = true;
+  } else {
+    b.x += (dx / dist) * b.speed * dt;
+    b.y += (dy / dist) * b.speed * dt;
+  }
+}
+
+// --- 렌더링 ---
+function drawBackground() {
+  ctx.fillStyle = "#263626";
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+
+  // 잔디 텍스처 느낌
+  ctx.fillStyle = "rgba(255,255,255,0.03)";
+  for (let i=0;i<200;i++) {
+    ctx.fillRect(Math.random()*canvas.width, Math.random()*canvas.height, 2, 2);
+  }
+
+  // 경로
+  ctx.lineWidth = 40;
+  ctx.lineCap = "round";
+  ctx.strokeStyle = "#7a5a3a";
+  ctx.beginPath();
+  ctx.moveTo(path[0].x, path[0].y);
+  for (let i=1;i<path.length;i++) {
+    ctx.lineTo(path[i].x, path[i].y);
+  }
+  ctx.stroke();
+
+  // 경계선
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = "rgba(0,0,0,0.4)";
+  ctx.strokeRect(0.5,0.5,canvas.width-1,canvas.height-1);
+}
+
+function drawUI() {
+  ctx.fillStyle = "rgba(0,0,0,0.5)";
+  ctx.fillRect(0,0,canvas.width,40);
+  ctx.fillStyle = "#eee";
+  ctx.font = "16px system-ui";
+  ctx.textBaseline = "middle";
+  ctx.fillText(`♥ 체력: ${lives}`, 10, 20);
+  ctx.fillText(`💰 골드: ${money}`, 150, 20);
+  ctx.fillText(`🏹 타워: ${towers.length}`, 320, 20);
+  ctx.fillText(`Wave: ${wave}`, 460, 20);
+  ctx.fillText(`Score: ${score}`, 580, 20);
+}
+
+function drawEnemy(e) {
+  // 몸통
+  ctx.fillStyle = "#cc4444";
+  ctx.beginPath();
+  ctx.arc(e.x, e.y, 15, 0, Math.PI*2);
+  ctx.fill();
+
+  // 눈
+  ctx.fillStyle = "#111";
+  ctx.beginPath();
+  ctx.arc(e.x-4, e.y-4, 3, 0, Math.PI*2);
+  ctx.arc(e.x+4, e.y-4, 3, 0, Math.PI*2);
+  ctx.fill();
+
+  // HP바
+  const w = 30, h = 5;
+  const ratio = e.hp / e.maxHp;
+  ctx.fillStyle = "#400";
+  ctx.fillRect(e.x - w/2, e.y - 24, w, h);
+  ctx.fillStyle = "#0f0";
+  ctx.fillRect(e.x - w/2, e.y - 24, w*ratio, h);
+}
+
+function drawTower(t) {
+  ctx.save();
+  ctx.translate(t.x, t.y);
+  ctx.fillStyle = "#3498db";
+  ctx.beginPath();
+  ctx.roundRect(-18,-18,36,36,6);
+  ctx.fill();
+
+  // 포신 느낌
+  ctx.fillStyle = "#ecf0f1";
+  ctx.fillRect(-4, -22, 8, 16);
+
+  // 사거리 표시(연하게)
+  ctx.strokeStyle = "rgba(255,255,255,0.06)";
+  ctx.beginPath();
+  ctx.arc(0,0,t.range,0,Math.PI*2);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawBullet(b) {
+  ctx.strokeStyle = "#f1c40f";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(b.x, b.y);
+  ctx.lineTo(
+    b.x + (Math.random()-0.5)*6,
+    b.y + (Math.random()-0.5)*6
+  );
+  ctx.stroke();
+}
+
+// --- 메인 루프 ---
+function loop(now) {
+  const dt = Math.min(0.05, (now - lastTime) / 1000);
+  lastTime = now;
+
+  // 난이도 조금씩 증가
+  spawnTimer += dt;
+  if (spawnTimer >= spawnInterval) {
+    spawnTimer = 0;
+    spawnEnemy();
+    if (Math.random() < 0.2) wave++;
+    spawnInterval = Math.max(0.5, 1.5 - wave*0.03);
+  }
+
+  // 업데이트
+  enemies.forEach(e => updateEnemy(e, dt));
+  towers.forEach(t => updateTower(t, dt));
+  bullets.forEach(b => updateBullet(b, dt));
+
+  enemies = enemies.filter(e => !e.dead);
+  bullets = bullets.filter(b => !b.dead);
+
+  // 렌더
+  drawBackground();
+  enemies.forEach(drawEnemy);
+  towers.forEach(drawTower);
+  bullets.forEach(drawBullet);
+  drawUI();
+
+  if (lives > 0) {
+    requestAnimationFrame(loop);
+  } else {
+    ctx.fillStyle = "rgba(0,0,0,0.7)";
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.fillStyle = "#fff";
+    ctx.font = "38px system-ui";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("게임 오버", canvas.width/2, canvas.height/2 - 20);
+    ctx.font = "20px system-ui";
+    ctx.fillText(`최종 스코어: ${score}`, canvas.width/2, canvas.height/2 + 20);
+  }
+}
+
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
+원하는 방향으로 더 키우고 싶으면
+
+타워 종류 추가(느리지만 강한, 빠르지만 약한 등)
+
+업그레이드 버튼 / UI
+
+웨이브 클리어 화면
+
+같은 것들 붙여나가면 됩니다.
+원하면 “타워 업그레이드 기능 넣어줘” 이런 식으로 말해줘, 거기서 이어서 확장해 줄게요.
+
+나의 말:
+세 가지 다 추가해줘
+ChatGPT의 말:
+
+30s 동안 생각함
+기존 파일을 통째로 이걸로 갈아끼우면
+① 타워 3종류 ② 타워 클릭 업그레이드 ③ 웨이브 클리어 화면까지 다 들어갑니다.
+
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <title>간단 타워디펜스</title>
+  <style>
+    body{margin:0;background:#222;color:#eee;font-family:system-ui,sans-serif;
+      display:flex;justify-content:center;align-items:center;height:100vh;}
+    #wrap{background:#111;padding:8px;border-radius:8px;
+      box-shadow:0 0 20px rgba(0,0,0,.6);}
+    canvas{display:block;background:#2b3a2f;border-radius:4px;}
+    .info{font-size:14px;margin-bottom:4px;}
+  </style>
+</head>
+<body>
+<div id="wrap">
+  <div class="info">
+    1·2·3으로 타워 종류 선택 / 빈 곳 클릭: 설치, 타워 클릭: 업그레이드
+  </div>
+  <canvas id="game" width="900" height="540"></canvas>
+</div>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+// --- 상태 ---
+let lives = 20;
+let money = 130;
+let score = 0;
+let wave = 1;
+
+let enemies = [];
+let towers = [];
+let bullets = [];
+let lastTime = performance.now();
+
+// 타워 타입
+const towerTypes = [
+  {name:"기본",  cost:50, color:"#3498db", range:140, fireRate:0.6,  damage:14},
+  {name:"속사",  cost:70, color:"#9b59b6", range:120, fireRate:0.25, damage:7 },
+  {name:"중화기",cost:90, color:"#e67e22", range:170, fireRate:1.0,  damage:30}
+];
+let selectedTowerType = 0;
+
+// 웨이브 시스템
+let spawnTimer = 0;
+let spawnInterval = 1.2;
+let enemiesLeftThisWave = 0;
+let waveInProgress = false;
+let waveBannerTimer = 0;
+let waveClearTimer = 0;
+let nextWaveDelay = 0;
+
+// 경로
+const path = [
+  {x:-40,y:260},{x:200,y:260},{x:200,y:120},
+  {x:650,y:120},{x:650,y:380},{x:940,y:380}
+];
+
+function startWave() {
+  waveInProgress = true;
+  enemiesLeftThisWave = 6 + wave * 2;
+  spawnInterval = Math.max(0.5, 1.3 - wave * 0.05);
+  spawnTimer = 0;
+  waveBannerTimer = 2;
+}
+
+function spawnEnemy() {
+  if (enemiesLeftThisWave <= 0) return;
+  const hpBase = 20 + wave * 7;
+  enemies.push({
+    x:path[0].x, y:path[0].y,
+    hp:hpBase, maxHp:hpBase,
+    speed:70 + wave * 4,
+    pathIndex:0
+  });
+  enemiesLeftThisWave--;
+}
+
+function updateEnemy(e, dt) {
+  const target = path[e.pathIndex + 1];
+  if (!target) return;
+  const dx = target.x - e.x;
+  const dy = target.y - e.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist < e.speed * dt) {
+    e.x = target.x; e.y = target.y;
+    e.pathIndex++;
+    if (e.pathIndex >= path.length - 1) {
+      lives--; e.dead = true;
+    }
+  } else {
+    e.x += (dx/dist) * e.speed * dt;
+    e.y += (dy/dist) * e.speed * dt;
+  }
+}
+
+function placeTower(x, y) {
+  const type = towerTypes[selectedTowerType];
+  if (money < type.cost) return;
+  towers.push({
+    x, y,
+    typeIndex: selectedTowerType,
+    range: type.range,
+    fireRate: type.fireRate,
+    cooldown: 0,
+    level: 1
+  });
+  money -= type.cost;
+}
+
+function upgradeTower(t) {
+  if (t.level >= 3) return;
+  const cost = 40 * t.level;
+  if (money < cost) return;
+  money -= cost;
+  t.level++;
+  t.range += 15;
+}
+
+canvas.addEventListener("click", (ev)=>{
+  const rect = canvas.getBoundingClientRect();
+  const x = ev.clientX - rect.left;
+  const y = ev.clientY - rect.top;
+
+  // 먼저 타워 클릭 여부 체크 (업그레이드)
+  let clickedTower = null;
+  for (const t of towers) {
+    if (Math.hypot(t.x - x, t.y - y) <= 22) { clickedTower = t; break; }
+  }
+  if (clickedTower) {
+    upgradeTower(clickedTower);
+    return;
+  }
+
+  // 경로와 너무 가까우면 설치 금지
+  if (distanceToPath(x,y) < 35) return;
+  placeTower(x,y);
+});
+
+window.addEventListener("keydown", (e)=>{
+  if (e.key === "1") selectedTowerType = 0;
+  if (e.key === "2") selectedTowerType = 1;
+  if (e.key === "3") selectedTowerType = 2;
+});
+
+function distanceToPath(x,y){
+  let minD = Infinity;
+  for (let i=0;i<path.length-1;i++){
+    const a = path[i], b = path[i+1];
+    const d = pointToSegmentDist(x,y,a.x,a.y,b.x,b.y);
+    if (d < minD) minD = d;
+  }
+  return minD;
+}
+function pointToSegmentDist(px,py,x1,y1,x2,y2){
+  const dx=x2-x1, dy=y2-y1;
+  const len2 = dx*dx+dy*dy;
+  if (!len2) return Math.hypot(px-x1,py-y1);
+  let t=((px-x1)*dx+(py-y1)*dy)/len2;
+  t=Math.max(0,Math.min(1,t));
+  const lx=x1+t*dx, ly=y1+t*dy;
+  return Math.hypot(px-lx,py-ly);
+}
+
+function updateTower(t, dt){
+  t.cooldown -= dt;
+  if (t.cooldown > 0) return;
+
+  let best=null, bestDist=Infinity;
+  for (const e of enemies){
+    if (e.dead) continue;
+    const d = Math.hypot(e.x-t.x, e.y-t.y);
+    if (d < t.range && d < bestDist){
+      bestDist = d; best = e;
+    }
+  }
+  if (best){
+    const base = towerTypes[t.typeIndex];
+    const dmg = base.damage * (1 + (t.level-1)*0.7);
+    bullets.push({
+      x:t.x, y:t.y,
+      target:best,
+      speed:430,
+      damage:dmg
+    });
+    t.cooldown = base.fireRate;
+  }
+}
+
+function updateBullet(b, dt){
+  if (!b.target || b.target.dead){ b.dead=true; return; }
+  const dx=b.target.x-b.x, dy=b.target.y-b.y;
+  const dist=Math.hypot(dx,dy);
+  if (dist < b.speed*dt){
+    b.target.hp -= b.damage;
+    if (b.target.hp <= 0 && !b.target.dead){
+      b.target.dead = true;
+      score += 10 + wave;
+      money += 15 + Math.floor(wave/2);
+    }
+    b.dead = true;
+  } else {
+    b.x += (dx/dist)*b.speed*dt;
+    b.y += (dy/dist)*b.speed*dt;
+  }
+}
+
+// --- 그리기 ---
+function drawBackground(){
+  ctx.fillStyle="#263626";
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle="rgba(255,255,255,0.03)";
+  for(let i=0;i<200;i++){
+    ctx.fillRect(Math.random()*canvas.width,Math.random()*canvas.height,2,2);
+  }
+  ctx.lineWidth=40; ctx.lineCap="round";
+  ctx.strokeStyle="#7a5a3a";
+  ctx.beginPath();
+  ctx.moveTo(path[0].x,path[0].y);
+  for(let i=1;i<path.length;i++) ctx.lineTo(path[i].x,path[i].y);
+  ctx.stroke();
+  ctx.lineWidth=2; ctx.strokeStyle="rgba(0,0,0,0.4)";
+  ctx.strokeRect(0.5,0.5,canvas.width-1,canvas.height-1);
+}
+
+function drawUI(){
+  ctx.fillStyle="rgba(0,0,0,0.55)";
+  ctx.fillRect(0,0,canvas.width,40);
+  ctx.fillStyle="#eee";
+  ctx.font="16px system-ui";
+  ctx.textBaseline="middle";
+  ctx.textAlign="left";
+  ctx.fillText(`♥ 체력: ${lives}`,10,20);
+  ctx.fillText(`💰 골드: ${money}`,140,20);
+  ctx.fillText(`Wave: ${wave}`,280,20);
+  ctx.fillText(`Score: ${score}`,380,20);
+  ctx.fillText(`타워 클릭: 업그레이드`,520,20);
+
+  ctx.font="13px system-ui";
+  for(let i=0;i<towerTypes.length;i++){
+    const t = towerTypes[i];
+    ctx.fillStyle = i===selectedTowerType ? "#fff" : "#ccc";
+    ctx.fillText(
+      `${i+1}.${t.name}(${t.cost})`,
+      720, 14 + i*12
+    );
+  }
+}
+
+function drawEnemy(e){
+  ctx.fillStyle="#cc4444";
+  ctx.beginPath();
+  ctx.arc(e.x,e.y,15,0,Math.PI*2);
+  ctx.fill();
+  ctx.fillStyle="#111";
+  ctx.beginPath();
+  ctx.arc(e.x-4,e.y-4,3,0,Math.PI*2);
+  ctx.arc(e.x+4,e.y-4,3,0,Math.PI*2);
+  ctx.fill();
+
+  const w=30,h=5, ratio=e.hp/e.maxHp;
+  ctx.fillStyle="#400";
+  ctx.fillRect(e.x-w/2,e.y-24,w,h);
+  ctx.fillStyle="#0f0";
+  ctx.fillRect(e.x-w/2,e.y-24,w*ratio,h);
+}
+
+function drawTower(t){
+  const type = towerTypes[t.typeIndex];
+  ctx.save();
+  ctx.translate(t.x,t.y);
+  ctx.fillStyle=type.color;
+  if (ctx.roundRect) {
+    ctx.beginPath();
+    ctx.roundRect(-18,-18,36,36,6);
+    ctx.fill();
+  } else {
+    ctx.fillRect(-18,-18,36,36);
+  }
+  ctx.fillStyle="#ecf0f1";
+  ctx.fillRect(-4,-22,8,16);
+
+  ctx.fillStyle="rgba(0,0,0,0.4)";
+  ctx.font="10px system-ui";
+  ctx.textAlign="center"; ctx.textBaseline="middle";
+  ctx.fillText(`Lv.${t.level}`,0,20);
+
+  ctx.strokeStyle="rgba(255,255,255,0.06)";
+  ctx.beginPath();
+  ctx.arc(0,0,t.range,0,Math.PI*2);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawBullet(b){
+  ctx.strokeStyle="#f1c40f";
+  ctx.lineWidth=3;
+  ctx.beginPath();
+  ctx.moveTo(b.x,b.y);
+  ctx.lineTo(
+    b.x + (Math.random()-0.5)*6,
+    b.y + (Math.random()-0.5)*6
+  );
+  ctx.stroke();
+}
+
+function drawWaveBanner(text){
+  ctx.fillStyle="rgba(0,0,0,0.5)";
+  ctx.fillRect(0,80,canvas.width,60);
+  ctx.fillStyle="#fff";
+  ctx.font="26px system-ui";
+  ctx.textAlign="center";
+  ctx.textBaseline="middle";
+  ctx.fillText(text,canvas.width/2,110);
+}
+
+// --- 루프 ---
+function loop(now){
+  const dt = Math.min(0.05, (now-lastTime)/1000);
+  lastTime = now;
+
+  if (!waveInProgress && waveClearTimer<=0 && lives>0 && enemies.length===0){
+    if (wave===1 || nextWaveDelay<=0){
+      startWave();
+    } else {
+      nextWaveDelay -= dt;
+    }
+  }
+
+  if (waveInProgress){
+    spawnTimer += dt;
+    if (spawnTimer >= spawnInterval){
+      spawnTimer = 0;
+      spawnEnemy();
+      if (enemiesLeftThisWave<=0) {
+        // 더 이상 스폰 없음
+      }
+    }
+  }
+
+  enemies.forEach(e=>updateEnemy(e,dt));
+  towers.forEach(t=>updateTower(t,dt));
+  bullets.forEach(b=>updateBullet(b,dt));
+
+  enemies = enemies.filter(e=>!e.dead);
+  bullets = bullets.filter(b=>!b.dead);
+
+  // 웨이브 클리어 체크
+  if (waveInProgress && enemiesLeftThisWave<=0 && enemies.length===0){
+    waveInProgress = false;
+    waveClearTimer = 2.5;
+    nextWaveDelay = 2.5;
+    wave++;
+    money += 40 + wave*5;
+  }
+  if (waveBannerTimer>0) waveBannerTimer -= dt;
+  if (waveClearTimer>0) waveClearTimer -= dt;
+
+  // 렌더링
+  drawBackground();
+  enemies.forEach(drawEnemy);
+  towers.forEach(drawTower);
+  bullets.forEach(drawBullet);
+  drawUI();
+
+  if (waveBannerTimer>0){
+    drawWaveBanner(`Wave ${wave} 시작!`);
+  }
+  if (waveClearTimer>0){
+    drawWaveBanner(`Wave ${wave-1} 클리어!`);
+  }
+
+  if (lives <= 0){
+    ctx.fillStyle="rgba(0,0,0,0.7)";
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.fillStyle="#fff";
+    ctx.font="38px system-ui";
+    ctx.textAlign="center";
+    ctx.textBaseline="middle";
+    ctx.fillText("게임 오버",canvas.width/2,canvas.height/2-20);
+    ctx.font="20px system-ui";
+    ctx.fillText(`최종 스코어: ${score}`,canvas.width/2,canvas.height/2+20);
+  } else {
+    requestAnimationFrame(loop);
+  }
+}
+
+startWave();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
+더 넣고 싶은 요소(예: 보스 웨이브, 슬로우 디버프 타워 등) 있으면 바로 말해줘!
+
+나의 말:
+좋아. 그러면 이제 상식 문제를 풀고 문제를 풀면 금을 얻게 해주면 좋겠어.
+문제는 4지선다형으로 해주고.
+분야는 시사상식/나라-수도/대한민국의 도시-도/음악가/미술가/스포츠선수 등 다양하게 해줘.
+초등 4학년 수준으로
+
+일단 시사상식 100문제를 내주면 그 중에 내가 빼달라는 걸 빼주면 돼
+ChatGPT의 말:
+
+28s 동안 생각함
+좋다, 이건 나중에 게임이랑 바로 붙이기 좋겠다 😄
+시사 느낌의 생활·환경·과학·미디어 상식 위주로, 초4 정도 난이도로 100문제 만들어 줄게.
+(형식: 4지선다 + 정답 번호)
+
+우리가 사는 지구를 둘러싸고 있는 공기의 층을 뭐라고 할까?
+① 바다 ② 대기 ③ 구름 ④ 숲
+정답: ②
+
+뉴스를 볼 때 가장 중요한 태도는?
+① 제목만 보고 믿는다
+② 여러 자료를 비교해서 본다
+③ 댓글만 보고 판단한다
+④ 친구가 말한 것만 믿는다
+정답: ②
+
+인터넷에서 모르는 사람이 개인정보를 물어볼 때 해야 할 일은?
+① 다 알려준다
+② 일부만 알려준다
+③ 절대 알려주지 않는다
+④ 사진만 보내 준다
+정답: ③
+
+지구가 점점 더워지는 현상을 뭐라고 하나?
+① 산성비 ② 사막화 ③ 지구 온난화 ④ 홍수
+정답: ③
+
+쓰레기를 줄이기 위한 행동이 아닌 것은?
+① 재사용 ② 재활용 ③ 줄이기 ④ 아무 데나 버리기
+정답: ④
+
+스마트폰을 너무 오래 사용할 때 생길 수 있는 문제로 알맞은 것은?
+① 시력이 나빠질 수 있다
+② 키가 갑자기 커진다
+③ 잠이 전혀 안 온다
+④ 배가 자동으로 부른다
+정답: ①
+
+기후 변화의 주요 원인이 되는 기체는?
+① 산소 ② 이산화탄소 ③ 헬륨 ④ 수소
+정답: ②
+
+교통안전 삼색 신호등에서 ‘빨간불’의 의미는?
+① 준비 ② 서행 ③ 정지 ④ 빨리 가기
+정답: ③
+
+학교에서 괴롭힘(왕따)을 당하는 친구를 봤을 때 올바른 행동은?
+① 모른 척한다
+② 같이 놀린다
+③ 믿을 만한 어른에게 알린다
+④ 사진을 찍어 올린다
+정답: ③
+
+숲 속 나무가 하는 일로 알맞지 않은 것은?
+① 공기를 깨끗하게 한다
+② 동물의 집이 된다
+③ 산소를 만든다
+④ 쓰레기를 만든다
+정답: ④
+
+재난이 났을 때 방송이나 문자로 알려 주는 내용을 뭐라고 할까?
+① 게임 공지 ② 광고 ③ 재난 경보 ④ 사용 설명서
+정답: ③
+
+인터넷에서 남을 놀리거나 욕하는 행동을 뭐라고 할까?
+① 사이버 폭력 ② 친절한 말 ③ 칭찬 ④ 응원
+정답: ①
+
+물을 아끼는 방법으로 알맞은 것은?
+① 양치할 때 수도를 계속 틀어 둔다
+② 샤워 시간을 줄인다
+③ 욕조에 물을 가득 받는다
+④ 빨래를 아주 조금씩 자주 한다
+정답: ②
+
+‘플로깅’은 어떤 활동일까?
+① 달리며 쓰레기를 줍는 활동
+② 물속에서 요리하는 활동
+③ 눈 오는 날만 걷는 활동
+④ 게임하면서 운동하는 활동
+정답: ①
+
+우리가 사는 나라의 이름은?
+① 일본 ② 중국 ③ 대한민국 ④ 미국
+정답: ③
+
+우리나라의 국기를 무엇이라고 부를까?
+① 일장기 ② 성조기 ③ 태극기 ④ 오성홍기
+정답: ③
+
+지진이 났을 때 가장 먼저 해야 할 행동은?
+① 창문 밖을 본다
+② 탁자 밑이나 책상 아래로 몸을 숨긴다
+③ 엘리베이터를 탄다
+④ 베란다로 뛰어나간다
+정답: ②
+
+바다에 플라스틱이 많아지면 가장 먼저 피해를 보는 것은?
+① 자동차 ② 건물 ③ 바다 생물 ④ 산
+정답: ③
+
+우리나라에서 한글을 만든 사람은?
+① 세종대왕 ② 이순신 장군
+③ 신사임당 ④ 장영실
+정답: ①
+
+에너지 중에서 햇빛을 이용해 만드는 에너지는?
+① 석탄 에너지 ② 태양 에너지
+③ 석유 에너지 ④ 원자력 에너지
+정답: ②
+
+도서관에서 지켜야 할 예절이 아닌 것은?
+① 조용히 한다
+② 책을 깨끗이 다룬다
+③ 음식물을 먹는다
+④ 빌린 책은 제때 반납한다
+정답: ③
+
+비닐봉지 대신 여러 번 사용할 수 있는 가방을 뭐라고 할까?
+① 일회용 가방 ② 장바구니
+③ 클라우드 ④ 메모장
+정답: ②
+
+우리나라에서 가장 많이 사용하는 화폐 단위는?
+① 엔 ② 달러 ③ 유로 ④ 원
+정답: ④
+
+뉴스 기사를 읽을 때 ‘누가, 언제, 어디서, 무엇을, 왜, 어떻게’를 살펴보는 이유는?
+① 기사를 빨리 지우려고
+② 내용을 정확히 이해하려고
+③ 광고를 보려고
+④ 사진만 보려고
+정답: ②
+
+‘탄소 발자국’을 줄이는 데 도움이 되는 행동은?
+① 가까운 거리도 차를 탄다
+② 엘리베이터만 탄다
+③ 대중교통이나 걷기를 이용한다
+④ 전기를 계속 켜 둔다
+정답: ③
+
+페트병을 버릴 때 가장 좋은 방법은?
+① 뚜껑과 라벨을 떼고 압축해서 분리배출
+② 그냥 꽉 채워서 버린다
+③ 내용물을 안 비우고 버린다
+④ 아무 쓰레기통에 버린다
+정답: ①
+
+인터넷에서 본 정보가 사실인지 확인하는 행동을 뭐라고 할까?
+① 좋아요 누르기 ② 공유하기
+③ 사실 확인(팩트 체크) ④ 스크롤 내리기
+정답: ③
+
+지구의 바다가 더워지고 바닷물이 부풀어 오르는 현상은?
+① 해수면 상승 ② 산불
+③ 지진 ④ 분화
+정답: ①
+
+우리나라의 대표 전통 악기는?
+① 피아노 ② 기타 ③ 가야금 ④ 바이올린
+정답: ③
+
+스마트폰 사용 시간을 스스로 정하고 지키는 행동은?
+① 자제력 ② 무시
+③ 과소비 ④ 게임력
+정답: ①
+
+다른 나라의 문화를 존중하는 태도를 뭐라고 할까?
+① 차별 ② 편견 ③ 문화 존중 ④ 따돌림
+정답: ③
+
+우리나라의 대표적인 전통 의상은?
+① 기모노 ② 치파오 ③ 한복 ④ 드레스
+정답: ③
+
+미세먼지가 많은 날 해야 할 행동으로 알맞은 것은?
+① 창문을 활짝 연다
+② 야외에서 오래 뛴다
+③ 마스크를 쓰고 외출을 줄인다
+④ 먼지를 더 일으킨다
+정답: ③
+
+‘에코백’을 사용하는 이유는?
+① 유행이기 때문에
+② 플라스틱 쓰레기를 줄이기 위해
+③ 무겁게 들려고
+④ 장난감으로 쓰려고
+정답: ②
+
+길을 걷다가 길 잃은 반려동물을 발견했을 때 해야 할 행동이 아닌 것은?
+① 안전한 곳에 묶어 둔다
+② 보호소나 경찰, 어른에게 알린다
+③ 그냥 데리고 집에 온다
+④ 목줄에 적힌 연락처를 확인한다
+정답: ③
+
+태풍이 올 때 준비해야 할 일이 아닌 것은?
+① 창문을 잘 잠근다
+② 밖에 있는 물건을 치운다
+③ 강한 비바람 속에 일부러 나간다
+④ 날씨 예보를 잘 본다
+정답: ③
+
+‘메타버스’라고 부르는 것은?
+① 바닷속 도시
+② 가상 세계, 온라인 공간
+③ 우주선 이름
+④ 새로운 스포츠
+정답: ②
+
+‘인공지능(AI)’이 할 수 있는 일과 거리가 먼 것은?
+① 사진을 보고 사물을 구별한다
+② 사람 말을 알아듣고 대답한다
+③ 감정을 완벽하게 느낀다
+④ 바둑이나 체스를 둔다
+정답: ③
+
+기후 변화로 인해 여름이 점점 더워지는 현상을 줄이기 위해 우리가 할 수 없는 것은?
+① 나무 심기
+② 에너지 절약
+③ 쓰레기 줄이기
+④ 일부러 전기를 많이 쓰기
+정답: ④
+
+‘제로 웨이스트’는 어떤 생활을 말할까?
+① 쓰레기를 거의 만들지 않는 생활
+② 쓰레기를 모아 두는 생활
+③ 쓰레기로 장난치는 생활
+④ 모두 불태우는 생활
+정답: ①
+
+학교에서 친구와 의견이 다를 때 가장 좋은 태도는?
+① 무조건 내 말만 맞다고 한다
+② 소리를 지른다
+③ 서로의 의견을 듣고 대화한다
+④ 말을 하지 않는다
+정답: ③
+
+‘업사이클링’은?
+① 쓰레기를 아무 데나 버리는 것
+② 버려진 물건을 더 가치 있게 다시 만드는 것
+③ 물건을 한 번만 쓰고 버리는 것
+④ 새 물건만 사는 것
+정답: ②
+
+‘친환경 교통수단’이 아닌 것은?
+① 자전거 ② 전기버스
+③ 지하철 ④ 혼자 타는 승용차
+정답: ④
+
+우리나라에서 대표적인 전통 놀이가 아닌 것은?
+① 윷놀이 ② 공기놀이
+③ 컴퓨터 게임 ④ 제기차기
+정답: ③
+
+지구의 생물을 다양하게 지키는 것을 뭐라고 할까?
+① 생물 파괴 ② 생물 다양성 보전
+③ 생물 숨기기 ④ 생물 몰아내기
+정답: ②
+
+‘디지털 발자국’이란?
+① 모래사장 발자국
+② 인터넷에 남는 사용 기록
+③ 운동장에서 난 발자국
+④ 동물 발자국
+정답: ②
+
+인터넷에서 다른 사람의 사진을 허락 없이 올리면 어떤 문제가 될까?
+① 예의 바른 행동
+② 초상권 침해
+③ 친절한 행동
+④ 선물
+정답: ②
+
+자연재해가 아닌 것은?
+① 지진 ② 홍수
+③ 태풍 ④ 교통사고
+정답: ④
+
+바다를 지키기 위한 국제적인 날은? (이름을 모르면 뜻만 보고 고르기)
+① 세계 바다의 날
+② 세계 책의 날
+③ 세계 과일의 날
+④ 세계 잠의 날
+정답: ①
+
+우리나라에서 ‘어린이날’은 언제일까?
+① 1월 1일 ② 5월 5일
+③ 10월 3일 ④ 12월 25일
+정답: ②
+
+‘윤리적인 소비’는 어떤 소비일까?
+① 가장 싼 것만 사는 소비
+② 환경과 사람을 생각하면서 물건을 사는 소비
+③ 많이 사서 버리는 소비
+④ 광고만 보고 사는 소비
+정답: ②
+
+이상 기후로 여름에 비가 너무 많이 오는 현상은?
+① 가뭄 ② 폭우·집중호우
+③ 지진 ④ 화산 폭발
+정답: ②
+
+‘저작권’은 무엇을 보호하는 권리일까?
+① 돈 ② 땅
+③ 창작한 사람의 작품 ④ 옷
+정답: ③
+
+스마트폰·게임을 너무 오래 해서 일상생활에 문제가 생기는 상태를 뭐라고 할까?
+① 인터넷 장애 ② 게임 팁
+③ 과의존, 중독 ④ 레벨업
+정답: ③
+
+쓰레기를 줄이기 위한 슬로건 ‘3R’에 들어가지 않는 것은?
+① Reduce(줄이기)
+② Reuse(다시 쓰기)
+③ Recycle(재활용)
+④ Repeat(계속 쓰기)
+정답: ④
+
+‘공유 자전거’를 사용하는 이유와 가장 거리가 먼 것은?
+① 교통 혼잡 줄이기
+② 운동하기
+③ 환경 보호
+④ 자동차 판매 늘리기
+정답: ④
+
+‘공익 광고’의 목적은?
+① 물건을 팔기 위해
+② 사람들을 웃기기 위해
+③ 사회에 도움이 되는 메시지를 알리기 위해
+④ 게임을 홍보하기 위해
+정답: ③
+
+우리나라에서 산불이 났을 때 해서는 안 되는 행동은?
+① 산에 가지 않는다
+② 불씨를 잘 끈다
+③ 쓰레기를 태운다
+④ 신고 전화(119)를 한다
+정답: ③
+
+‘1회용품 줄이기’에 해당하지 않는 것은?
+① 개인 컵 사용
+② 개인 젓가락 사용
+③ 비닐봉지 여러 개 사용
+④ 텀블러 사용
+정답: ③
+
+‘친환경 에너지’가 아닌 것은?
+① 태양광 ② 풍력
+③ 석탄 ④ 수력
+정답: ③
+
+학교 폭력을 막기 위한 캠페인 문구로 가장 알맞은 것은?
+① 모른 척이 최고
+② 한 번쯤은 괜찮아
+③ 함께 지켜요, 친구의 안전
+④ 약한 친구, 그냥 두자
+정답: ③
+
+‘기부’란?
+① 남의 물건을 빼앗는 것
+② 돈이나 물건을 어려운 사람에게 주는 것
+③ 필요한 것만 사는 것
+④ 돈을 모으는 것
+정답: ②
+
+지구를 지키는 ‘작은 실천’이 아닌 것은?
+① 불필요한 불 끄기
+② 물 틀어 놓고 양치하기
+③ 장바구니 사용하기
+④ 가까운 곳은 걸어 가기
+정답: ②
+
+‘스마트시티’의 특징과 거리가 먼 것은?
+① 정보기술 활용
+② 편리한 교통
+③ 깨끗한 환경
+④ 아무 계획 없는 도시
+정답: ④
+
+뉴스에서 ‘환경 보호’를 다룰 때 볼 수 있는 장면이 아닌 것은?
+① 나무 심기
+② 쓰레기 줍기
+③ 공장 굴뚝 연기 줄이기
+④ 쓰레기를 강에 버리기
+정답: ④
+
+‘선플’이란?
+① 선물 플러스
+② 좋은 댓글
+③ 선생님 플러스
+④ 선거 플러스
+정답: ②
+
+태양, 바람, 물처럼 자연에서 얻는 에너지를 뭐라고 할까?
+① 화석 에너지 ② 신재생 에너지
+③ 고갈 에너지 ④ 위험 에너지
+정답: ②
+
+지하철에서 지켜야 할 예절이 아닌 것은?
+① 어른께 자리를 양보한다
+② 큰 소리로 떠든다
+③ 줄을 서서 기다린다
+④ 음식물을 먹지 않는다
+정답: ②
+
+‘세계 환경의 날’과 가장 관련 깊은 활동은?
+① 게임 대회
+② 나무 심기, 쓰레기 줍기
+③ 노래방 가기
+④ 쇼핑몰 가기
+정답: ②
+
+‘노키즈존’ 논쟁에서 이야기하는 주제와 가장 가까운 것은?
+① 아이들의 놀이 시간
+② 어린이와 어른의 공존, 차별 문제
+③ 게임 시간
+④ 시험 범위
+정답: ②
+
+‘QR코드’를 사용하면 할 수 있는 일은?
+① 종이를 접는다
+② 정보를 빠르게 불러온다
+③ 사진을 지운다
+④ 음식 맛을 바꾼다
+정답: ②
+
+‘스마트폰 좀비(스몸비)’란?
+① 좀비 게임 캐릭터
+② 스마트폰만 보며 걷는 사람
+③ 휴대폰 수리 기사
+④ 새 휴대폰
+정답: ②
+
+우리나라의 대표적인 IT 제품이 아닌 것은?
+① 스마트폰 ② 반도체
+③ 우주 엘리베이터 ④ TV
+정답: ③
+
+환경을 생각하는 ‘착한 전기’ 사용 습관이 아닌 것은?
+① 사용하지 않는 콘센트 뽑기
+② 낮에는 자연광 사용
+③ 잠잘 때 TV 켜 두기
+④ 에어컨 적당히 사용하기
+정답: ③
+
+‘탄소 중립’의 목표는?
+① 탄소를 더 많이 만들기
+② 배출된 탄소 양을 0에 가깝게 만들기
+③ 탄소를 모아서 팔기
+④ 탄소를 숨기기
+정답: ②
+
+‘장애인 접근성’을 높이는 시설이 아닌 것은?
+① 엘리베이터 ② 경사로
+③ 점자 블록 ④ 높은 계단만 만들기
+정답: ④
+
+뉴스에서 ‘고령화 사회’는 어떤 사회일까?
+① 아이가 많은 사회
+② 나이가 많은 어른이 많은 사회
+③ 학생이 없는 사회
+④ 모두가 같은 나이인 사회
+정답: ②
+
+‘공정 무역’ 제품을 사는 이유와 가장 가까운 것은?
+① 더 싸서
+② 생산자에게 정당한 대가를 주기 위해
+③ 맛이 없어서
+④ 디자인이 별로라서
+정답: ②
+
+학교 앞에서 차들이 속도를 줄여야 하는 이유는?
+① 길이 좁아서
+② 학생들의 안전을 위해
+③ 소리를 더 내려고
+④ 연료를 많이 쓰려고
+정답: ②
+
+‘온라인 수업’의 장점이 아닌 것은?
+① 집에서도 수업 가능
+② 멀리 있는 선생님과 수업
+③ 언제든지 다시 보기 가능(녹화일 때)
+④ 친구들을 전혀 볼 수 없다
+정답: ④
+
+‘블록체인’ 기술과 가장 관련 깊은 것은?
+① 종이접기
+② 정보를 여러 곳에 나누어 안전하게 저장
+③ 운동 경기
+④ 그림 그리기
+정답: ②
+
+‘기상 캐스터’는 어떤 일을 할까?
+① 음식을 만든다
+② 날씨 정보를 전한다
+③ 음악을 연주한다
+④ 운동 경기를 한다
+정답: ②
+
+‘비닐하우스 효과’는?
+① 온실 안이 따뜻해지는 것처럼 지구 기온이 오르는 현상
+② 하우스 가격이 내려가는 것
+③ 집에 비닐을 씌우는 것
+④ 비닐을 접는 기술
+정답: ①
+
+‘공공장소’의 예가 아닌 것은?
+① 공원 ② 도서관
+③ 우리 집 거실 ④ 학교
+정답: ③
+
+뉴스에서 ‘AI 스피커’가 하는 일은?
+① 사람 대신 밥 먹기
+② 음성으로 명령을 듣고 음악을 틀거나 정보를 알려 주기
+③ 대신 시험 보기
+④ 운동 시켜 주기
+정답: ②
+
+온라인 게임에서 ‘비매너 행동’이 아닌 것은?
+① 욕설
+② 고의로 게임을 망치기
+③ 초보를 도와주기
+④ 팀원을 괴롭히기
+정답: ③
+
+‘지속 가능한 발전’의 뜻과 가장 가까운 것은?
+① 지금만 잘 살면 된다
+② 다음 세대도 살 수 있도록 자연과 경제를 함께 생각하는 발전
+③ 자연을 모두 써 버리는 발전
+④ 돈만 많이 버는 발전
+정답: ②
+
+‘리필 스테이션’이란?
+① 휴대폰 충전소
+② 내용물만 다시 채워 넣을 수 있는 가게
+③ 물놀이장
+④ 영화관
+정답: ②
+
+‘반려동물’을 키울 때 지켜야 할 예절이 아닌 것은?
+① 예방접종
+② 산책 시 목줄 사용
+③ 배설물 치우기
+④ 이웃에게 맡기고 연락 안 하기
+정답: ④
+
+‘디지털 시민’에게 필요한 태도가 아닌 것은?
+① 서로 존중하는 말 쓰기
+② 개인정보 지키기
+③ 규칙 지키기
+④ 악성 댓글 달기
+정답: ④
+
+‘친환경 도시’와 거리가 먼 모습은?
+① 나무와 공원이 많다
+② 대중교통이 잘 발달했다
+③ 쓰레기 분리수거가 잘 된다
+④ 공기를 더럽히는 공장이 매우 많다
+정답: ④
+
+‘온라인 설문조사’에 참여할 때 조심해야 할 점은?
+① 친구 이름 쓰기
+② 개인정보를 함부로 쓰지 않기
+③ 아무 정보나 입력하기
+④ 장난으로 엉터리 답 쓰기
+정답: ②
+
+‘분리배출 요일제’의 목적은?
+① 쓰레기 양을 줄이고 재활용을 늘리기 위해
+② 쓰레기를 숨기기 위해
+③ 쓰레기를 모아 산 만들기 위해
+④ 쓰레기를 더 만들기 위해
+정답: ①
+
+‘로봇 청소기’와 관련 깊은 기술은?
+① 길 찾기 센서와 인공지능
+② 요리 레시피
+③ 음악 악보
+④ 미술 교과서
+정답: ①
+
+‘드론’이 할 수 있는 일과 거리가 먼 것은?
+① 공중 촬영
+② 물건 배달
+③ 구조 활동 도움
+④ 밥 대신 먹어 주기
+정답: ④
+
+‘스마트팜’은 어떤 농장일까?
+① 동물이 많은 농장
+② 정보통신기술(ICT)을 이용해 자동으로 관리하는 농장
+③ 사람이 전혀 없는 농장
+④ 도시 한가운데 있는 농장
+정답: ②
+
+‘리사이클 아트’는?
+① 새 물감만 사용하는 그림
+② 재활용품으로 만드는 미술
+③ 비싼 재료만 쓰는 미술
+④ 색깔을 한 가지만 쓰는 미술
+정답: ②
+
+‘도시 열섬 현상’이란?
+① 도시가 바다로 변하는 것
+② 도시의 기온이 주변보다 높아지는 현상
+③ 도시가 갑자기 사라지는 것
+④ 도시가 얼어붙는 것
+정답: ②
+
+‘에듀테크’는 어떤 말일까?
+① 교육 + 기술이 합쳐진 말
+② 교육 + 텐트
+③ 에너지 + 기술
+④ 에너지 + 교육
+정답: ①
+
+우리가 이런 시사·생활 상식을 배우는 가장 큰 이유는?
+① 시험 점수만 올리려고
+② 친구를 이기려고
+③ 세상을 이해하고 바르게 살아가기 위해
+④ 심심해서
+정답: ③
+
+이 100문제 중에서
+
+너무 어렵다
+
+주제나 표현이 마음에 안 든다
+
+정치·사회 쪽이라 빼고 싶다
+
+같이 “번호로” 알려주면, 그거 빼고 다시 정리해서 게임용 JSON/배열 형태로도 만들어 줄게!
+
+나의 말:
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <title>퀴즈 & 스파이럴 타워디펜스</title>
+  <style>
+    :root {
+      --bg-color: #222;
+      --panel-bg: #333;
+      --accent: #f1c40f;
+    }
+    body {
+      margin: 0;
+      background: #111;
+      color: #eee;
+      font-family: 'Segoe UI', sans-serif;
+      display: flex;
+      flex-direction: column; /* 상하 배치 */
+      align-items: center;
+      height: 100vh;
+      overflow: hidden;
+      user-select: none;
+    }
+
+    /* 상단: 게임 영역 */
+    #game-container {
+      position: relative;
+      margin-top: 10px;
+      box-shadow: 0 0 20px rgba(0,0,0,0.8);
+    }
+    canvas {
+      display: block;
+      background: #2b3a2f;
+      border-radius: 4px 4px 0 0;
+      cursor: crosshair;
+    }
+    
+    /* UI 오버레이 (게임 정보) */
+    .ui-layer {
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%;
+      padding: 10px;
+      box-sizing: border-box;
+      display: flex;
+      justify-content: space-between;
+      pointer-events: none; /* 클릭 통과 */
+    }
+    .stat-box {
+      background: rgba(0,0,0,0.6);
+      padding: 5px 12px;
+      border-radius: 20px;
+      font-weight: bold;
+      color: #fff;
+      font-size: 16px;
+    }
+    .life-text { color: #ff4444; font-size: 18px; text-shadow: 0 0 5px red; }
+    .gold-text { color: #f1c40f; }
+
+    /* 타워 선택 버튼들 */
+    #tower-selector {
+      position: absolute;
+      bottom: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 10px;
+      pointer-events: auto;
+    }
+    .tower-btn {
+      background: rgba(0,0,0,0.7);
+      border: 2px solid #555;
+      color: #ddd;
+      padding: 8px 12px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 14px;
+      text-align: center;
+      transition: all 0.2s;
+    }
+    .tower-btn:hover { background: rgba(255,255,255,0.1); }
+    .tower-btn.active {
+      border-color: #f1c40f;
+      background: rgba(241, 196, 15, 0.2);
+      color: #fff;
+      transform: translateY(-3px);
+    }
+    .key-hint {
+      display: block;
+      font-size: 10px;
+      color: #aaa;
+      margin-bottom: 2px;
+    }
+
+    /* 하단: 퀴즈 영역 */
+    #quiz-panel {
+      width: 900px;
+      height: 180px; /* 고정 높이 */
+      background: var(--panel-bg);
+      border-radius: 0 0 4px 4px;
+      display: flex;
+      flex-direction: column;
+      padding: 15px;
+      box-sizing: border-box;
+      border-top: 2px solid #444;
+    }
+    #q-text {
+      font-size: 18px;
+      font-weight: bold;
+      margin-bottom: 10px;
+      color: #fff;
+      text-align: center;
+    }
+    #a-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      grid-template-rows: 1fr 1fr;
+      gap: 8px;
+      height: 100%;
+    }
+    .answer-btn {
+      background: #444;
+      border: 1px solid #555;
+      color: #eee;
+      font-size: 15px;
+      border-radius: 6px;
+      cursor: pointer;
+      position: relative;
+      transition: background 0.1s;
+    }
+    .answer-btn:hover { background: #555; }
+    .answer-btn:active { transform: scale(0.98); }
+    .key-badge {
+      position: absolute;
+      left: 10px;
+      top: 50%;
+      transform: translateY(-50%);
+      background: rgba(0,0,0,0.5);
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 12px;
+      color: #aaa;
+    }
+
+    /* 피드백 효과 */
+    .correct { background: #27ae60 !important; color: white !important; border-color: #2ecc71 !important; }
+    .wrong { background: #c0392b !important; color: white !important; border-color: #e74c3c !important; }
+
+  </style>
+</head>
+<body>
+
+<div id="game-container">
+  <canvas id="game" width="900" height="540"></canvas>
+  
+  <div class="ui-layer">
+    <div class="stat-box life-text">♥ LIFE: <span id="ui-lives">20</span></div>
+    <div class="stat-box" style="color:#fff">WAVE: <span id="ui-wave">1</span></div>
+    <div class="stat-box gold-text">💰 GOLD: <span id="ui-money">100</span> (+10 per Quiz)</div>
+  </div>
+
+  <div id="tower-selector">
+    <div class="tower-btn active" onclick="selectTowerType('BASIC')" id="btn-BASIC">
+      <span class="key-hint">[Q]</span>
+      기본 타워<br><span style="color:#f1c40f">50G</span>
+    </div>
+    <div class="tower-btn" onclick="selectTowerType('SPLASH')" id="btn-SPLASH">
+      <span class="key-hint">[W]</span>
+      폭발 타워<br><span style="color:#f1c40f">80G</span>
+    </div>
+    <div class="tower-btn" onclick="selectTowerType('SNIPER')" id="btn-SNIPER">
+      <span class="key-hint">[E]</span>
+      저격 타워<br><span style="color:#f1c40f">120G</span>
+    </div>
+  </div>
+</div>
+
+<div id="quiz-panel">
+  <div id="q-text">문제를 불러오는 중...</div>
+  <div id="a-grid">
+    <button class="answer-btn" id="ans-0"><span class="key-badge">1</span> <span class="text"></span></button>
+    <button class="answer-btn" id="ans-1"><span class="key-badge">2</span> <span class="text"></span></button>
+    <button class="answer-btn" id="ans-2"><span class="key-badge">3</span> <span class="text"></span></button>
+    <button class="answer-btn" id="ans-3"><span class="key-badge">4</span> <span class="text"></span></button>
+  </div>
+</div>
+
+<script>
+/** * --- 1. 퀴즈 데이터 및 로직 ---
+ * (데이터는 예시로 일부만 포함, 이전 대화의 전체 데이터를 사용하면 됩니다)
+ */
+const QUIZ_DATA = [
+  { q: "지구를 둘러싸고 있는 공기의 층은?", a: ["바다", "대기", "구름", "숲"], correct: 1 },
+  { q: "뉴스를 볼 때 가장 중요한 태도는?", a: ["무조건 믿기", "비판적 비교", "댓글만 보기", "제목만 보기"], correct: 1 },
+  { q: "지구 온난화의 주범인 기체는?", a: ["산소", "이산화탄소", "질소", "수소"], correct: 1 },
+  { q: "교통신호 빨간불의 의미는?", a: ["출발", "서행", "정지", "비보호"], correct: 2 },
+  { q: "스마트폰 중독을 예방하려면?", a: ["사용시간 정하기", "밤새 하기", "밥먹을때 하기", "걸으면서 하기"], correct: 0 },
+  { q: "1회용품 줄이기에 해당하지 않는 것은?", a: ["텀블러 사용", "장바구니", "비닐봉투 남용", "손수건 사용"], correct: 2 },
+  { q: "우리나라 국보 1호는 (과거기준)?", a: ["남대문(숭례문)", "동대문", "경복궁", "석굴암"], correct: 0 },
+  { q: "인공지능(AI)의 대표적 기능은?", a: ["감정 느끼기", "스스로 학습", "밥 먹기", "잠자기"], correct: 1 },
+  { q: "재활용품 분리배출 표시가 없는 것은?", a: ["유리병", "캔", "일반 쓰레기", "플라스틱"], correct: 2 },
+  { q: "사이버 폭력을 당했을 때 행동은?", a: ["맞대응 욕설", "증거확보/신고", "참기", "컴퓨터 부수기"], correct: 1 },
+  { q: "다음 중 재생 에너지는?", a: ["석유", "석탄", "태양광", "천연가스"], correct: 2 },
+  { q: "조선시대 한글을 창제한 왕은?", a: ["태조", "정조", "세종대왕", "영조"], correct: 2 }
+];
+
+let currentQuiz = null;
+
+function loadNewQuiz() {
+  const idx = Math.floor(Math.random() * QUIZ_DATA.length);
+  currentQuiz = QUIZ_DATA[idx];
+  
+  document.getElementById("q-text").textContent = Q. ${currentQuiz.q};
+  for(let i=0; i<4; i++) {
+    const btn = document.getElementById(ans-${i});
+    btn.querySelector(".text").textContent = currentQuiz.a[i];
+    btn.className = "answer-btn"; // 스타일 초기화
+    btn.onclick = () => submitAnswer(i);
+  }
+}
+
+function submitAnswer(idx) {
+  if (!currentQuiz) return;
+  
+  const btn = document.getElementById(ans-${idx});
+  
+  if (idx === currentQuiz.correct) {
+    // 정답
+    btn.classList.add("correct");
+    money += 10;
+    updateUI();
+    playSound("coin");
+    setTimeout(loadNewQuiz, 400); // 0.4초 뒤 다음 문제
+  } else {
+    // 오답
+    btn.classList.add("wrong");
+    // 틀려도 다음 문제로 넘어감 (패널티 없이 기회 제공)
+    setTimeout(loadNewQuiz, 600);
+  }
+}
+
+// 키보드 숫자키 입력 (1,2,3,4)
+document.addEventListener("keydown", (e) => {
+  if (["1","2","3","4"].includes(e.key)) {
+    submitAnswer(parseInt(e.key) - 1);
+  }
+  // 타워 선택 단축키
+  if (e.key.toLowerCase() === 'q') selectTowerType('BASIC');
+  if (e.key.toLowerCase() === 'w') selectTowerType('SPLASH');
+  if (e.key.toLowerCase() === 'e') selectTowerType('SNIPER');
+});
+
+// 초기 퀴즈 로드
+loadNewQuiz();
+
+
+/** * --- 2. 게임 엔진 및 로직 --- 
+ */
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+const GRID_SIZE = 30; // 1칸 크기
+const COLS = canvas.width / GRID_SIZE; // 30
+const ROWS = canvas.height / GRID_SIZE; // 18
+
+// 게임 상태
+let lives = 20;
+let money = 100;
+let wave = 1;
+let score = 0;
+let gameOver = false;
+let lastTime = performance.now();
+
+// 엔티티
+let enemies = [];
+let towers = [];
+let projectiles = [];
+let particles = [];
+let castleShake = 0; // 피격 시 흔들림 효과
+
+// 타워 정의
+const TOWER_TYPES = {
+  "BASIC": { 
+    name: "기본", cost: 50, range: 120, damage: 15, fireRate: 0.8, 
+    color: "#3498db", shape: "rect", description: "밸런스형" 
+  },
+  "SPLASH": { 
+    name: "폭발", cost: 80, range: 90, damage: 20, fireRate: 1.5, splashRadius: 70,
+    color: "#e67e22", shape: "hexagon", description: "광역 공격" 
+  },
+  "SNIPER": { 
+    name: "저격", cost: 120, range: 250, damage: 80, fireRate: 2.2, 
+    color: "#9b59b6", shape: "triangle", description: "장거리 한방" 
+  }
+};
+let selectedType = "BASIC";
+
+// --- 나선형 경로 생성 (Spiral Path Generator) ---
+// 바깥에서 중앙으로 파고드는 경로 자동 생성
+const path = [];
+function generateSpiralPath() {
+  let x = 0, y = 2; // 시작점 (Grid 좌표)
+  let dx = 1, dy = 0;
+  let minX = 1, maxX = COLS - 2;
+  let minY = 2, maxY = ROWS - 3;
+  
+  // 첫 진입점
+  path.push({x: x * GRID_SIZE + GRID_SIZE/2, y: y * GRID_SIZE + GRID_SIZE/2});
+
+  let count = 0;
+  while (minX <= maxX && minY <= maxY && count < 200) {
+    // 현재 방향으로 갈 수 있을 때까지 전진
+    while (x >= minX && x <= maxX && y >= minY && y <= maxY) {
+      x += dx;
+      y += dy;
+      path.push({x: x * GRID_SIZE + GRID_SIZE/2, y: y * GRID_SIZE + GRID_SIZE/2});
+    }
+    // 범위를 벗어났으므로 한 칸 후퇴
+    x -= dx; y -= dy;
+    
+    // 방향 전환 (우 -> 하 -> 좌 -> 상)
+    // 범위 축소
+    if (dx === 1) { dx = 0; dy = 1; minY += 2; }       // 우 -> 하 (위쪽 벽 닫힘)
+    else if (dy === 1) { dx = -1; dy = 0; maxX -= 2; } // 하 -> 좌 (오른쪽 벽 닫힘)
+    else if (dx === -1) { dx = 0; dy = -1; maxY -= 2; } // 좌 -> 상 (아래쪽 벽 닫힘)
+    else if (dy === -1) { dx = 1; dy = 0; minX += 2; }  // 상 -> 우 (왼쪽 벽 닫힘)
+    
+    count++;
+  }
+}
+generateSpiralPath();
+const CASTLE_POS = path[path.length - 1]; // 경로의 마지막이 성
+
+// --- 웨이브 시스템 ---
+let spawnTimer = 0;
+let spawnInterval = 1.2;
+let waveCount = 0;
+let waveTotal = 10;
+
+function updateWave(dt) {
+  if (waveCount < waveTotal) {
+    spawnTimer += dt;
+    if (spawnTimer >= spawnInterval) {
+      spawnEnemy();
+      spawnTimer = 0;
+      waveCount++;
+    }
+  } else if (enemies.length === 0) {
+    // 웨이브 클리어
+    wave++;
+    waveTotal += 2;
+    waveCount = 0;
+    spawnInterval = Math.max(0.3, 1.2 - wave * 0.05);
+    updateUI();
+  }
+}
+
+function spawnEnemy() {
+  const hpBase = 30 + (wave * wave * 3);
+  enemies.push({
+    x: path[0].x, y: path[0].y,
+    pathIdx: 0,
+    hp: hpBase, maxHp: hpBase,
+    speed: 60 + wave * 2,
+    frozen: 0, // 피격 시 효과용
+    r: 10
+  });
+}
+
+// --- 타워 시스템 ---
+function selectTowerType(type) {
+  selectedType = type;
+  document.querySelectorAll('.tower-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById(btn-${type}).classList.add('active');
+}
+
+canvas.addEventListener("mousedown", (e) => {
+  if (gameOver) return;
+  const rect = canvas.getBoundingClientRect();
+  const mx = e.clientX - rect.left;
+  const my = e.clientY - rect.top;
+  
+  // 그리드 스냅
+  const gx = Math.floor(mx / GRID_SIZE) * GRID_SIZE + GRID_SIZE/2;
+  const gy = Math.floor(my / GRID_SIZE) * GRID_SIZE + GRID_SIZE/2;
+
+  // 1. 경로 위에 설치 불가 (단, 그리드 기반 체크)
+  // 간단히 경로 점들과의 거리로 체크
+  let onPath = false;
+  for (let p of path) {
+    if (Math.abs(p.x - gx) < 1 && Math.abs(p.y - gy) < 1) {
+      onPath = true; break;
+    }
+  }
+  
+  // 2. 이미 타워가 있는 곳 불가
+  const exist = towers.find(t => t.x === gx && t.y === gy);
+  
+  // 3. 성 위치 불가
+  const distCastle = Math.hypot(gx - CASTLE_POS.x, gy - CASTLE_POS.y);
+
+  if (onPath || exist || distCastle < 20) {
+    floatingText(mx, my, "설치 불가", "#e74c3c");
+    return;
+  }
+
+  const spec = TOWER_TYPES[selectedType];
+  if (money >= spec.cost) {
+    money -= spec.cost;
+    towers.push({
+      x: gx, y: gy,
+      type: selectedType,
+      cooldown: 0,
+      angle: 0
+    });
+    updateUI();
+    floatingText(gx, gy, "-"+spec.cost, "#f1c40f");
+  } else {
+    floatingText(mx, my, "골드 부족!", "#e74c3c");
+  }
+});
+
+// --- 업데이트 루프 ---
+function update(dt) {
+  if (gameOver) return;
+  
+  updateWave(dt);
+
+  // 적 이동
+  for (let i = enemies.length - 1; i >= 0; i--) {
+    let e = enemies[i];
+    
+    // 다음 목표점
+    const target = path[e.pathIdx + 1];
+    if (target) {
+      const dx = target.x - e.x;
+      const dy = target.y - e.y;
+      const dist = Math.hypot(dx, dy);
+      
+      if (dist < e.speed * dt) {
+        e.x = target.x; e.y = target.y;
+        e.pathIdx++;
+      } else {
+        e.x += (dx/dist) * e.speed * dt;
+        e.y += (dy/dist) * e.speed * dt;
+      }
+    } else {
+      // 성 도달 (경로 끝)
+      lives--;
+      castleShake = 0.5; // 흔들림 효과
+      enemies.splice(i, 1);
+      updateUI();
+      if (lives <= 0) gameOver = true;
+      continue;
+    }
+  }
+
+  // 타워 공격
+  towers.forEach(t => {
+    t.cooldown -= dt;
+    if (t.cooldown <= 0) {
+      const spec = TOWER_TYPES[t.type];
+      // 사거리 내 가장 가까운 적 (혹은 가장 멀리 간 적) 찾기
+      let target = null;
+      let minD = spec.range;
+
+      for (let e of enemies) {
+        const d = Math.hypot(e.x - t.x, e.y - t.y);
+        if (d <= spec.range) {
+          // 스나이퍼는 체력 높은 놈 우선, 나머지는 가까운 놈
+          if (t.type === 'SNIPER') {
+             if (!target || e.hp > target.hp) target = e;
+          } else {
+             target = e; // 단순히 배열 앞쪽(먼저 나온 적) 타겟팅
+             break; 
+          }
+        }
+      }
+
+      if (target) {
+        // 발사
+        projectiles.push({
+          x: t.x, y: t.y,
+          tx: target.x, ty: target.y, // 타겟 위치 고정(유도탄 아님) 혹은 유도
+          target: target,
+          type: t.type,
+          speed: t.type === 'SNIPER' ? 800 : 400,
+          damage: spec.damage,
+          splash: spec.splashRadius || 0,
+          dead: false
+        });
+        t.cooldown = spec.fireRate;
+        t.angle = Math.atan2(target.y - t.y, target.x - t.x);
+      }
+    }
+  });
+
+  // 투사체 업데이트
+  for (let i = projectiles.length - 1; i >= 0; i--) {
+    let p = projectiles[i];
+    
+    // 유도탄 처리
+    let tx = p.tx, ty = p.ty;
+    if (p.target && !enemies.includes(p.target)) p.target = null; // 타겟 죽음
+    if (p.target) { tx = p.target.x; ty = p.target.y; }
+
+    const dx = tx - p.x;
+    const dy = ty - p.y;
+    const dist = Math.hypot(dx, dy);
+
+    if (dist < p.speed * dt) {
+      // 명중
+      hitEnemy(p, tx, ty);
+      projectiles.splice(i, 1);
+    } else {
+      p.x += (dx/dist) * p.speed * dt;
+      p.y += (dy/dist) * p.speed * dt;
+    }
+  }
+
+  // 이펙트
+  particles.forEach(p => {
+    p.x += p.vx; p.y += p.vy; p.life -= dt;
+  });
+  particles = particles.filter(p => p.life > 0);
+
+  // 성 흔들림 감소
+  if (castleShake > 0) castleShake -= dt;
+}
+
+function hitEnemy(p, x, y) {
+  // 스플래시 처리
+  if (p.splash > 0) {
+    // 폭발 이펙트
+    spawnExplosion(x, y, p.splash, "#e67e22");
+    enemies.forEach(e => {
+      if (Math.hypot(e.x - x, e.y - y) <= p.splash) {
+        e.hp -= p.damage;
+        checkDead(e);
+      }
+    });
+  } else {
+    // 단일 타겟
+    if (p.target) {
+      p.target.hp -= p.damage;
+      spawnHitEffect(p.target.x, p.target.y, "#fff");
+      checkDead(p.target);
+    }
+  }
+}
+
+function checkDead(e) {
+  if (e.hp <= 0 && !enemies.includes(e)) return; // 이미 죽음
+  if (e.hp <= 0) {
+    const idx = enemies.indexOf(e);
+    if (idx > -1) enemies.splice(idx, 1);
+    score += 10;
+    // 적 처치 시 골드 획득 없음 (퀴즈로만 획득)
+  }
+}
+
+// --- 렌더링 ---
+function draw() {
+  // 배경 및 그리드
+  ctx.fillStyle = "#222";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  
+  ctx.strokeStyle = "rgba(255,255,255,0.05)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for(let x=0; x<=canvas.width; x+=GRID_SIZE) { ctx.moveTo(x,0); ctx.lineTo(x,canvas.height); }
+  for(let y=0; y<=canvas.height; y+=GRID_SIZE) { ctx.moveTo(0,y); ctx.lineTo(canvas.width,y); }
+  ctx.stroke();
+
+  // 경로 그리기
+  ctx.strokeStyle = "#444";
+  ctx.lineWidth = GRID_SIZE * 0.8;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.beginPath();
+  ctx.moveTo(path[0].x, path[0].y);
+  path.forEach(p => ctx.lineTo(p.x, p.y));
+  ctx.stroke();
+
+  // 성 그리기 (중앙)
+  const cx = CASTLE_POS.x + (Math.random()-0.5) * castleShake * 20;
+  const cy = CASTLE_POS.y + (Math.random()-0.5) * castleShake * 20;
+  ctx.fillStyle = "#e74c3c"; // 성 색상
+  ctx.beginPath();
+  // 성 모양 (간단한 왕관 모양)
+  ctx.moveTo(cx-15, cy+15);
+  ctx.lineTo(cx+15, cy+15);
+  ctx.lineTo(cx+15, cy-5);
+  ctx.lineTo(cx+5, cy+5);
+  ctx.lineTo(cx, cy-15);
+  ctx.lineTo(cx-5, cy+5);
+  ctx.lineTo(cx-15, cy-5);
+  ctx.fill();
+
+  // 타워 그리기
+  towers.forEach(t => {
+    const spec = TOWER_TYPES[t.type];
+    ctx.save();
+    ctx.translate(t.x, t.y);
+    
+    // 타워 베이스
+    ctx.fillStyle = "#555";
+    ctx.fillRect(-12, -12, 24, 24);
+
+    // 타워 몸체 (모양 다르게)
+    ctx.fillStyle = spec.color;
+    ctx.beginPath();
+    if (t.type === 'BASIC') {
+      ctx.fillRect(-8, -8, 16, 16); // 네모
+    } else if (t.type === 'SPLASH') {
+      // 육각형
+      for (let i = 0; i < 6; i++) {
+        ctx.lineTo(10 * Math.cos(i * Math.PI / 3), 10 * Math.sin(i * Math.PI / 3));
+      }
+    } else if (t.type === 'SNIPER') {
+      // 세모 (회전 적용)
+      ctx.rotate(t.angle);
+      ctx.moveTo(12, 0);
+      ctx.lineTo(-8, 7);
+      ctx.lineTo(-8, -7);
+    }
+    ctx.fill();
+    ctx.restore();
+  });
+
+  // 적 그리기
+  enemies.forEach(e => {
+    ctx.fillStyle = "#e74c3c";
+    ctx.beginPath();
+    ctx.arc(e.x, e.y, 8, 0, Math.PI*2);
+    ctx.fill();
+    
+    // HP Bar
+    const hpPct = e.hp / e.maxHp;
+    ctx.fillStyle = "red";
+    ctx.fillRect(e.x-10, e.y-14, 20, 4);
+    ctx.fillStyle = "#0f0";
+    ctx.fillRect(e.x-10, e.y-14, 20*hpPct, 4);
+  });
+
+  // 투사체
+  projectiles.forEach(p => {
+    ctx.fillStyle = TOWER_TYPES[p.type].color;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 4, 0, Math.PI*2);
+    ctx.fill();
+  });
+
+  // 파티클
+  particles.forEach(p => {
+    ctx.globalAlpha = p.life;
+    if (p.text) {
+      ctx.fillStyle = p.color;
+      ctx.font = "bold 14px sans-serif";
+      ctx.fillText(p.text, p.x, p.y);
+    } else {
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r || 2, 0, Math.PI*2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1.0;
+  });
+
+  // 마우스 오버 시 건설 가이드 (그리드 하이라이트 + 사거리)
+  if (!gameOver) {
+    const mx = mouseX, my = mouseY;
+    const gx = Math.floor(mx / GRID_SIZE) * GRID_SIZE + GRID_SIZE/2;
+    const gy = Math.floor(my / GRID_SIZE) * GRID_SIZE + GRID_SIZE/2;
+    const spec = TOWER_TYPES[selectedType];
+    
+    // 사거리 표시
+    ctx.beginPath();
+    ctx.arc(gx, gy, spec.range, 0, Math.PI*2);
+    ctx.fillStyle = "rgba(255,255,255,0.1)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,0.3)";
+    ctx.stroke();
+
+    // 설치 위치 박스
+    ctx.strokeStyle = spec.color;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(gx - GRID_SIZE/2, gy - GRID_SIZE/2, GRID_SIZE, GRID_SIZE);
+  }
+
+  // 게임 오버 화면
+  if (gameOver) {
+    ctx.fillStyle = "rgba(0,0,0,0.8)";
+    ctx.fillRect(0,0,canvas.width, canvas.height);
+    ctx.fillStyle = "white";
+    ctx.font = "bold 40px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("GAME OVER", canvas.width/2, canvas.height/2);
+    ctx.font = "20px sans-serif";
+    ctx.fillText("새로고침(F5)하여 재도전", canvas.width/2, canvas.height/2 + 40);
+  }
+}
+
+// --- 유틸리티 및 메인 루프 ---
+let mouseX=0, mouseY=0;
+canvas.addEventListener('mousemove', e => {
+  const rect = canvas.getBoundingClientRect();
+  mouseX = e.clientX - rect.left;
+  mouseY = e.clientY - rect.top;
+});
+
+function floatingText(x, y, text, color) {
+  particles.push({
+    x: x, y: y, vx: 0, vy: -1, life: 1.0, text: text, color: color
+  });
+}
+
+function spawnExplosion(x, y, r, color) {
+  // 폭발 원형 파티클 (일시적)
+  particles.push({
+    x: x, y: y, vx: 0, vy: 0, life: 0.2, r: r, color: "rgba(230, 126, 34, 0.4)" 
+  });
+}
+
+function spawnHitEffect(x, y, color) {
+  for(let i=0; i<3; i++) {
+    particles.push({
+      x: x, y: y,
+      vx: (Math.random()-0.5)*4, vy: (Math.random()-0.5)*4,
+      life: 0.5, color: color
+    });
+  }
+}
+
+function updateUI() {
+  document.getElementById('ui-lives').innerText = lives;
+  document.getElementById('ui-money').innerText = money;
+  document.getElementById('ui-wave').innerText = wave;
+}
+
+function playSound(type) {
+  // 간단한 효과음 (실제 사운드 파일 없이 로직만)
+}
+
+function loop(now) {
+  const dt = Math.min((now - lastTime) / 1000, 0.1);
+  lastTime = now;
+  
+  update(dt);
+  draw();
+  requestAnimationFrame(loop);
+}
+
+loop(0);
+
+</script>
+</body>
+</html>
+
+지금 코드를 최대한 유지하면서 성을 가운데에 위치시켜주고 적들이 길을 따라서 움직이면서 점점 가운데로 모이는 식으로 구현해줄래?
+ChatGPT의 말:
+
+50s 동안 생각함
+지금 구조 그대로 두고, **“성 = 화면 정중앙” + “외곽 → 나선형으로 가운데로 모이는 경로”**만 바꿔줄게요.
+
+아래 코드로 기존 generateSpiralPath() 부분만 교체하면 됩니다.
+(기존 generateSpiralPath() 함수 전체 삭제하고, 이 블록을 대신 붙이면 OK)
+
+// --- 나선형 경로 생성 (Spiral Path Generator: 바깥 → 중앙 성) ---
+const path = [];
+
+function gridToPos(col, row) {
+  return {
+    x: col * GRID_SIZE + GRID_SIZE / 2,
+    y: row * GRID_SIZE + GRID_SIZE / 2
+  };
+}
+
+function generateSpiralPath() {
+  path.length = 0;
+
+  const centerCol = Math.floor(COLS / 2);
+  const centerRow = Math.floor(ROWS / 2);
+
+  // 중심에서 시작해서 바깥으로 나가는 나선 생성 후, 나중에 뒤집어서 사용
+  let x = centerCol;
+  let y = centerRow;
+  path.push(gridToPos(x, y));
+
+  const dirs = [
+    { dx: 1, dy: 0 },  // 오른쪽
+    { dx: 0, dy: 1 },  // 아래
+    { dx: -1, dy: 0 }, // 왼쪽
+    { dx: 0, dy: -1 }  // 위
+  ];
+
+  const minCol = 1;
+  const maxCol = COLS - 2;
+  const minRow = 1;
+  const maxRow = ROWS - 2;
+
+  let dirIndex = 0;
+  let legLength = 1;          // 한 방향으로 몇 칸 갈지
+  let stepsInLeg = 0;
+  let legChangeCount = 0;
+  let safety = 0;
+
+  while (true) {
+    const dir = dirs[dirIndex];
+    x += dir.dx;
+    y += dir.dy;
+
+    // 그리드 안을 벗어나면 종료
+    if (x < minCol || x > maxCol || y < minRow || y > maxRow) break;
+
+    path.push(gridToPos(x, y));
+    stepsInLeg++;
+
+    if (stepsInLeg >= legLength) {
+      stepsInLeg = 0;
+      dirIndex = (dirIndex + 1) % 4;
+      legChangeCount++;
+      // 두 방향을 갈 때마다 이동 거리 1칸씩 증가 → 점점 커지는 나선
+      if (legChangeCount % 2 === 0) {
+        legLength++;
+      }
+    }
+
+    safety++;
+    if (safety > 1000) break; // 무한루프 방지
+  }
+
+  // 현재 path: 중앙 → 바깥 나선
+  // 우리가 원하는 건 "바깥에서 등장해서 중앙 성으로"이므로 역순으로 사용
+  path.reverse();
+}
+
+generateSpiralPath();
+const CASTLE_POS = path[path.length - 1]; // 이 값이 정확히 화면 중앙 근처가 됨
+이렇게만 바꾸면:
+
+적은 path[0](외곽 근처)에서 시작해서
+
+나선형 길을 따라 돌돌 말리듯 이동하다가
+
+마지막 지점 = 화면 정중앙 CASTLE_POS 에 도달하면 라이프를 깎고, 성은 가운데에서 흔들립니다.
+
+다른 코드는 그대로 둬도 잘 돌아갈 거예요.
+해보고, 움직임이 너무 촘촘하다/성 위치를 한 칸 위로 올리고 싶다 같은 느낌 있으면 말해줘. 경로 밀도나 회전 방향도 조정해줄 수 있어!
+
+나의 말:
+전체 코드를 다시 써줘. 위 사항을 반영하여
+ChatGPT의 말:
+아래 코드 전체를 새 파일로 저장해서 실행하면 됩니다.
+(성은 화면 중앙, 적은 바깥에서 나선형으로 돌돌 말려 들어오는 방식입니다.)
+
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <title>퀴즈 & 스파이럴 타워디펜스</title>
+  <style>
+    :root {
+      --bg-color: #222;
+      --panel-bg: #333;
+      --accent: #f1c40f;
+    }
+    body {
+      margin: 0;
+      background: #111;
+      color: #eee;
+      font-family: 'Segoe UI', sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      height: 100vh;
+      overflow: hidden;
+      user-select: none;
+    }
+
+    #game-container {
+      position: relative;
+      margin-top: 10px;
+      box-shadow: 0 0 20px rgba(0,0,0,0.8);
+    }
+    canvas {
+      display: block;
+      background: #2b3a2f;
+      border-radius: 4px 4px 0 0;
+      cursor: crosshair;
+    }
+    
+    .ui-layer {
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%;
+      padding: 10px;
+      box-sizing: border-box;
+      display: flex;
+      justify-content: space-between;
+      pointer-events: none;
+    }
+    .stat-box {
+      background: rgba(0,0,0,0.6);
+      padding: 5px 12px;
+      border-radius: 20px;
+      font-weight: bold;
+      color: #fff;
+      font-size: 16px;
+    }
+    .life-text { color: #ff4444; font-size: 18px; text-shadow: 0 0 5px red; }
+    .gold-text { color: #f1c40f; }
+
+    #tower-selector {
+      position: absolute;
+      bottom: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 10px;
+      pointer-events: auto;
+    }
+    .tower-btn {
+      background: rgba(0,0,0,0.7);
+      border: 2px solid #555;
+      color: #ddd;
+      padding: 8px 12px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 14px;
+      text-align: center;
+      transition: all 0.2s;
+    }
+    .tower-btn:hover { background: rgba(255,255,255,0.1); }
+    .tower-btn.active {
+      border-color: #f1c40f;
+      background: rgba(241, 196, 15, 0.2);
+      color: #fff;
+      transform: translateY(-3px);
+    }
+    .key-hint {
+      display: block;
+      font-size: 10px;
+      color: #aaa;
+      margin-bottom: 2px;
+    }
+
+    #quiz-panel {
+      width: 900px;
+      height: 180px;
+      background: var(--panel-bg);
+      border-radius: 0 0 4px 4px;
+      display: flex;
+      flex-direction: column;
+      padding: 15px;
+      box-sizing: border-box;
+      border-top: 2px solid #444;
+    }
+    #q-text {
+      font-size: 18px;
+      font-weight: bold;
+      margin-bottom: 10px;
+      color: #fff;
+      text-align: center;
+    }
+    #a-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      grid-template-rows: 1fr 1fr;
+      gap: 8px;
+      height: 100%;
+    }
+    .answer-btn {
+      background: #444;
+      border: 1px solid #555;
+      color: #eee;
+      font-size: 15px;
+      border-radius: 6px;
+      cursor: pointer;
+      position: relative;
+      transition: background 0.1s;
+    }
+    .answer-btn:hover { background: #555; }
+    .answer-btn:active { transform: scale(0.98); }
+    .key-badge {
+      position: absolute;
+      left: 10px;
+      top: 50%;
+      transform: translateY(-50%);
+      background: rgba(0,0,0,0.5);
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 12px;
+      color: #aaa;
+    }
+
+    .correct { background: #27ae60 !important; color: white !important; border-color: #2ecc71 !important; }
+    .wrong { background: #c0392b !important; color: white !important; border-color: #e74c3c !important; }
+  </style>
+</head>
+<body>
+
+<div id="game-container">
+  <canvas id="game" width="900" height="540"></canvas>
+  
+  <div class="ui-layer">
+    <div class="stat-box life-text">♥ LIFE: <span id="ui-lives">20</span></div>
+    <div class="stat-box" style="color:#fff">WAVE: <span id="ui-wave">1</span></div>
+    <div class="stat-box gold-text">💰 GOLD: <span id="ui-money">100</span> (+10 per Quiz)</div>
+  </div>
+
+  <div id="tower-selector">
+    <div class="tower-btn active" onclick="selectTowerType('BASIC')" id="btn-BASIC">
+      <span class="key-hint">[Q]</span>
+      기본 타워<br><span style="color:#f1c40f">50G</span>
+    </div>
+    <div class="tower-btn" onclick="selectTowerType('SPLASH')" id="btn-SPLASH">
+      <span class="key-hint">[W]</span>
+      폭발 타워<br><span style="color:#f1c40f">80G</span>
+    </div>
+    <div class="tower-btn" onclick="selectTowerType('SNIPER')" id="btn-SNIPER">
+      <span class="key-hint">[E]</span>
+      저격 타워<br><span style="color:#f1c40f">120G</span>
+    </div>
+  </div>
+</div>
+
+<div id="quiz-panel">
+  <div id="q-text">문제를 불러오는 중...</div>
+  <div id="a-grid">
+    <button class="answer-btn" id="ans-0"><span class="key-badge">1</span> <span class="text"></span></button>
+    <button class="answer-btn" id="ans-1"><span class="key-badge">2</span> <span class="text"></span></button>
+    <button class="answer-btn" id="ans-2"><span class="key-badge">3</span> <span class="text"></span></button>
+    <button class="answer-btn" id="ans-3"><span class="key-badge">4</span> <span class="text"></span></button>
+  </div>
+</div>
+
+<script>
+/* ------------ 1. 퀴즈 로직 ------------ */
+const QUIZ_DATA = [
+  { q: "지구를 둘러싸고 있는 공기의 층은?", a: ["바다", "대기", "구름", "숲"], correct: 1 },
+  { q: "뉴스를 볼 때 가장 중요한 태도는?", a: ["무조건 믿기", "비판적 비교", "댓글만 보기", "제목만 보기"], correct: 1 },
+  { q: "지구 온난화의 주범인 기체는?", a: ["산소", "이산화탄소", "질소", "수소"], correct: 1 },
+  { q: "교통신호 빨간불의 의미는?", a: ["출발", "서행", "정지", "비보호"], correct: 2 },
+  { q: "스마트폰 중독을 예방하려면?", a: ["사용시간 정하기", "밤새 하기", "밥먹을때 하기", "걸으면서 하기"], correct: 0 },
+  { q: "1회용품 줄이기에 해당하지 않는 것은?", a: ["텀블러 사용", "장바구니", "비닐봉투 남용", "손수건 사용"], correct: 2 },
+  { q: "우리나라 국보 1호는 (과거기준)?", a: ["남대문(숭례문)", "동대문", "경복궁", "석굴암"], correct: 0 },
+  { q: "인공지능(AI)의 대표적 기능은?", a: ["감정 느끼기", "스스로 학습", "밥 먹기", "잠자기"], correct: 1 },
+  { q: "재활용품 분리배출 표시가 없는 것은?", a: ["유리병", "캔", "일반 쓰레기", "플라스틱"], correct: 2 },
+  { q: "사이버 폭력을 당했을 때 행동은?", a: ["맞대응 욕설", "증거확보/신고", "참기", "컴퓨터 부수기"], correct: 1 },
+  { q: "다음 중 재생 에너지는?", a: ["석유", "석탄", "태양광", "천연가스"], correct: 2 },
+  { q: "조선시대 한글을 창제한 왕은?", a: ["태조", "정조", "세종대왕", "영조"], correct: 2 }
+];
+
+let currentQuiz = null;
+
+function loadNewQuiz() {
+  const idx = Math.floor(Math.random() * QUIZ_DATA.length);
+  currentQuiz = QUIZ_DATA[idx];
+  
+  document.getElementById("q-text").textContent = `Q. ${currentQuiz.q}`;
+  for(let i=0; i<4; i++) {
+    const btn = document.getElementById(`ans-${i}`);
+    btn.querySelector(".text").textContent = currentQuiz.a[i];
+    btn.className = "answer-btn";
+    btn.onclick = () => submitAnswer(i);
+  }
+}
+
+function submitAnswer(idx) {
+  if (!currentQuiz) return;
+  const btn = document.getElementById(`ans-${idx}`);
+  
+  if (idx === currentQuiz.correct) {
+    btn.classList.add("correct");
+    money += 10;
+    updateUI();
+    setTimeout(loadNewQuiz, 400);
+  } else {
+    btn.classList.add("wrong");
+    setTimeout(loadNewQuiz, 600);
+  }
+}
+
+document.addEventListener("keydown", (e) => {
+  if (["1","2","3","4"].includes(e.key)) {
+    submitAnswer(parseInt(e.key) - 1);
+  }
+  if (e.key.toLowerCase() === 'q') selectTowerType('BASIC');
+  if (e.key.toLowerCase() === 'w') selectTowerType('SPLASH');
+  if (e.key.toLowerCase() === 'e') selectTowerType('SNIPER');
+});
+
+loadNewQuiz();
+
+/* ------------ 2. 게임 로직 ------------ */
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+const GRID_SIZE = 30;
+const COLS = canvas.width / GRID_SIZE;
+const ROWS = canvas.height / GRID_SIZE;
+
+let lives = 20;
+let money = 100;
+let wave = 1;
+let score = 0;
+let gameOver = false;
+let lastTime = performance.now();
+
+let enemies = [];
+let towers = [];
+let projectiles = [];
+let particles = [];
+let castleShake = 0;
+
+const TOWER_TYPES = {
+  "BASIC": { 
+    name: "기본", cost: 50, range: 120, damage: 15, fireRate: 0.8, 
+    color: "#3498db"
+  },
+  "SPLASH": { 
+    name: "폭발", cost: 80, range: 90, damage: 20, fireRate: 1.5, splashRadius: 70,
+    color: "#e67e22"
+  },
+  "SNIPER": { 
+    name: "저격", cost: 120, range: 250, damage: 80, fireRate: 2.2, 
+    color: "#9b59b6"
+  }
+};
+let selectedType = "BASIC";
+
+/* --- 스파이럴 경로: 바깥 → 중앙 성 --- */
+const path = [];
+
+function gridToPos(col, row) {
+  return {
+    x: col * GRID_SIZE + GRID_SIZE / 2,
+    y: row * GRID_SIZE + GRID_SIZE / 2
+  };
+}
+
+function generateSpiralPath() {
+  path.length = 0;
+
+  const centerCol = Math.floor(COLS / 2);
+  const centerRow = Math.floor(ROWS / 2);
+
+  let x = centerCol;
+  let y = centerRow;
+  path.push(gridToPos(x, y));
+
+  const dirs = [
+    { dx: 1, dy: 0 },
+    { dx: 0, dy: 1 },
+    { dx: -1, dy: 0 },
+    { dx: 0, dy: -1 }
+  ];
+
+  const minCol = 1;
+  const maxCol = COLS - 2;
+  const minRow = 1;
+  const maxRow = ROWS - 2;
+
+  let dirIndex = 0;
+  let legLength = 1;
+  let stepsInLeg = 0;
+  let legChangeCount = 0;
+  let safety = 0;
+
+  while (true) {
+    const dir = dirs[dirIndex];
+    x += dir.dx;
+    y += dir.dy;
+
+    if (x < minCol || x > maxCol || y < minRow || y > maxRow) break;
+
+    path.push(gridToPos(x, y));
+    stepsInLeg++;
+
+    if (stepsInLeg >= legLength) {
+      stepsInLeg = 0;
+      dirIndex = (dirIndex + 1) % 4;
+      legChangeCount++;
+      if (legChangeCount % 2 === 0) legLength++;
+    }
+
+    safety++;
+    if (safety > 1000) break;
+  }
+
+  // 현재: 중앙 → 외곽 / 사용은 외곽 → 중앙
+  path.reverse();
+}
+
+generateSpiralPath();
+const CASTLE_POS = path[path.length - 1];
+
+/* --- 웨이브 --- */
+let spawnTimer = 0;
+let spawnInterval = 1.2;
+let waveCount = 0;
+let waveTotal = 10;
+
+function updateWave(dt) {
+  if (waveCount < waveTotal) {
+    spawnTimer += dt;
+    if (spawnTimer >= spawnInterval) {
+      spawnEnemy();
+      spawnTimer = 0;
+      waveCount++;
+    }
+  } else if (enemies.length === 0) {
+    wave++;
+    waveTotal += 2;
+    waveCount = 0;
+    spawnInterval = Math.max(0.3, 1.2 - wave * 0.05);
+    updateUI();
+  }
+}
+
+function spawnEnemy() {
+  const hpBase = 30 + (wave * wave * 3);
+  enemies.push({
+    x: path[0].x, y: path[0].y,
+    pathIdx: 0,
+    hp: hpBase, maxHp: hpBase,
+    speed: 60 + wave * 2,
+    r: 10
+  });
+}
+
+/* --- 타워 --- */
+function selectTowerType(type) {
+  selectedType = type;
+  document.querySelectorAll('.tower-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById(`btn-${type}`).classList.add('active');
+}
+
+canvas.addEventListener("mousedown", (e) => {
+  if (gameOver) return;
+  const rect = canvas.getBoundingClientRect();
+  const mx = e.clientX - rect.left;
+  const my = e.clientY - rect.top;
+  
+  const gx = Math.floor(mx / GRID_SIZE) * GRID_SIZE + GRID_SIZE/2;
+  const gy = Math.floor(my / GRID_SIZE) * GRID_SIZE + GRID_SIZE/2;
+
+  let onPath = false;
+  for (let p of path) {
+    if (Math.abs(p.x - gx) < 1 && Math.abs(p.y - gy) < 1) { onPath = true; break; }
+  }
+  
+  const exist = towers.find(t => t.x === gx && t.y === gy);
+  const distCastle = Math.hypot(gx - CASTLE_POS.x, gy - CASTLE_POS.y);
+
+  if (onPath || exist || distCastle < 20) {
+    floatingText(mx, my, "설치 불가", "#e74c3c");
+    return;
+  }
+
+  const spec = TOWER_TYPES[selectedType];
+  if (money >= spec.cost) {
+    money -= spec.cost;
+    towers.push({ x: gx, y: gy, type: selectedType, cooldown: 0, angle: 0 });
+    updateUI();
+    floatingText(gx, gy, "-"+spec.cost, "#f1c40f");
+  } else {
+    floatingText(mx, my, "골드 부족!", "#e74c3c");
+  }
+});
+
+/* --- 메인 업데이트 --- */
+function update(dt) {
+  if (gameOver) return;
+  
+  updateWave(dt);
+
+  // 적 이동
+  for (let i = enemies.length - 1; i >= 0; i--) {
+    let e = enemies[i];
+    const target = path[e.pathIdx + 1];
+    if (target) {
+      const dx = target.x - e.x;
+      const dy = target.y - e.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist < e.speed * dt) {
+        e.x = target.x; e.y = target.y;
+        e.pathIdx++;
+      } else {
+        e.x += (dx/dist) * e.speed * dt;
+        e.y += (dy/dist) * e.speed * dt;
+      }
+    } else {
+      lives--;
+      castleShake = 0.5;
+      enemies.splice(i, 1);
+      updateUI();
+      if (lives <= 0) gameOver = true;
+    }
+  }
+
+  // 타워 공격
+  towers.forEach(t => {
+    t.cooldown -= dt;
+    if (t.cooldown <= 0) {
+      const spec = TOWER_TYPES[t.type];
+      let target = null;
+      let minD = spec.range;
+
+      for (let e of enemies) {
+        const d = Math.hypot(e.x - t.x, e.y - t.y);
+        if (d <= spec.range) {
+          if (t.type === 'SNIPER') {
+            if (!target || e.hp > target.hp) target = e;
+          } else {
+            target = e;
+            break;
+          }
+        }
+      }
+
+      if (target) {
+        projectiles.push({
+          x: t.x, y: t.y,
+          tx: target.x, ty: target.y,
+          target: target,
+          type: t.type,
+          speed: t.type === 'SNIPER' ? 800 : 400,
+          damage: spec.damage,
+          splash: spec.splashRadius || 0,
+          dead: false
+        });
+        t.cooldown = spec.fireRate;
+        t.angle = Math.atan2(target.y - t.y, target.x - t.x);
+      }
+    }
+  });
+
+  // 투사체
+  for (let i = projectiles.length - 1; i >= 0; i--) {
+    let p = projectiles[i];
+    let tx = p.tx, ty = p.ty;
+    if (p.target && !enemies.includes(p.target)) p.target = null;
+    if (p.target) { tx = p.target.x; ty = p.target.y; }
+
+    const dx = tx - p.x;
+    const dy = ty - p.y;
+    const dist = Math.hypot(dx, dy);
+
+    if (dist < p.speed * dt) {
+      hitEnemy(p, tx, ty);
+      projectiles.splice(i, 1);
+    } else {
+      p.x += (dx/dist) * p.speed * dt;
+      p.y += (dy/dist) * p.speed * dt;
+    }
+  }
+
+  particles.forEach(p => { p.x += p.vx; p.y += p.vy; p.life -= dt; });
+  particles = particles.filter(p => p.life > 0);
+
+  if (castleShake > 0) castleShake -= dt;
+}
+
+function hitEnemy(p, x, y) {
+  if (p.splash > 0) {
+    spawnExplosion(x, y, p.splash, "#e67e22");
+    enemies.forEach(e => {
+      if (Math.hypot(e.x - x, e.y - y) <= p.splash) {
+        e.hp -= p.damage;
+        checkDead(e);
+      }
+    });
+  } else {
+    if (p.target) {
+      p.target.hp -= p.damage;
+      spawnHitEffect(p.target.x, p.target.y, "#fff");
+      checkDead(p.target);
+    }
+  }
+}
+
+function checkDead(e) {
+  if (e.hp <= 0) {
+    const idx = enemies.indexOf(e);
+    if (idx > -1) enemies.splice(idx, 1);
+    score += 10;
+  }
+}
+
+/* --- 렌더링 --- */
+function draw() {
+  ctx.fillStyle = "#222";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  
+  ctx.strokeStyle = "rgba(255,255,255,0.05)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for(let x=0; x<=canvas.width; x+=GRID_SIZE) { ctx.moveTo(x,0); ctx.lineTo(x,canvas.height); }
+  for(let y=0; y<=canvas.height; y+=GRID_SIZE) { ctx.moveTo(0,y); ctx.lineTo(canvas.width,y); }
+  ctx.stroke();
+
+  // 경로
+  ctx.strokeStyle = "#444";
+  ctx.lineWidth = GRID_SIZE * 0.8;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.beginPath();
+  ctx.moveTo(path[0].x, path[0].y);
+  path.forEach(p => ctx.lineTo(p.x, p.y));
+  ctx.stroke();
+
+  // 성(중앙)
+  const cx = CASTLE_POS.x + (Math.random()-0.5) * castleShake * 20;
+  const cy = CASTLE_POS.y + (Math.random()-0.5) * castleShake * 20;
+  ctx.fillStyle = "#e74c3c";
+  ctx.beginPath();
+  ctx.moveTo(cx-15, cy+15);
+  ctx.lineTo(cx+15, cy+15);
+  ctx.lineTo(cx+15, cy-5);
+  ctx.lineTo(cx+5, cy+5);
+  ctx.lineTo(cx, cy-15);
+  ctx.lineTo(cx-5, cy+5);
+  ctx.lineTo(cx-15, cy-5);
+  ctx.fill();
+
+  // 타워
+  towers.forEach(t => {
+    const spec = TOWER_TYPES[t.type];
+    ctx.save();
+    ctx.translate(t.x, t.y);
+    ctx.fillStyle = "#555";
+    ctx.fillRect(-12, -12, 24, 24);
+
+    ctx.fillStyle = spec.color;
+    ctx.beginPath();
+    if (t.type === 'BASIC') {
+      ctx.fillRect(-8, -8, 16, 16);
+    } else if (t.type === 'SPLASH') {
+      for (let i = 0; i < 6; i++) {
+        const ang = i * Math.PI / 3;
+        ctx.lineTo(10 * Math.cos(ang), 10 * Math.sin(ang));
+      }
+      ctx.fill();
+    } else if (t.type === 'SNIPER') {
+      ctx.rotate(t.angle);
+      ctx.moveTo(12, 0);
+      ctx.lineTo(-8, 7);
+      ctx.lineTo(-8, -7);
+      ctx.fill();
+    }
+    ctx.restore();
+  });
+
+  // 적
+  enemies.forEach(e => {
+    ctx.fillStyle = "#e74c3c";
+    ctx.beginPath();
+    ctx.arc(e.x, e.y, 8, 0, Math.PI*2);
+    ctx.fill();
+    const hpPct = e.hp / e.maxHp;
+    ctx.fillStyle = "red";
+    ctx.fillRect(e.x-10, e.y-14, 20, 4);
+    ctx.fillStyle = "#0f0";
+    ctx.fillRect(e.x-10, e.y-14, 20*hpPct, 4);
+  });
+
+  // 투사체
+  projectiles.forEach(p => {
+    ctx.fillStyle = TOWER_TYPES[p.type].color;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 4, 0, Math.PI*2);
+    ctx.fill();
+  });
+
+  // 파티클
+  particles.forEach(p => {
+    ctx.globalAlpha = p.life;
+    if (p.text) {
+      ctx.fillStyle = p.color;
+      ctx.font = "bold 14px sans-serif";
+      ctx.fillText(p.text, p.x, p.y);
+    } else {
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r || 2, 0, Math.PI*2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1.0;
+  });
+
+  // 마우스 가이드
+  if (!gameOver) {
+    const mx = mouseX, my = mouseY;
+    const gx = Math.floor(mx / GRID_SIZE) * GRID_SIZE + GRID_SIZE/2;
+    const gy = Math.floor(my / GRID_SIZE) * GRID_SIZE/2 + GRID_SIZE/2;
+  }
+
+  // 설치 가이드 (사거리 표시)
+  if (!gameOver) {
+    const mx = mouseX, my = mouseY;
+    const gx = Math.floor(mx / GRID_SIZE) * GRID_SIZE + GRID_SIZE/2;
+    const gy = Math.floor(my / GRID_SIZE) * GRID_SIZE + GRID_SIZE/2;
+    const spec = TOWER_TYPES[selectedType];
+    
+    ctx.beginPath();
+    ctx.arc(gx, gy, spec.range, 0, Math.PI*2);
+    ctx.fillStyle = "rgba(255,255,255,0.1)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,0.3)";
+    ctx.stroke();
+
+    ctx.strokeStyle = spec.color;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(gx - GRID_SIZE/2, gy - GRID_SIZE/2, GRID_SIZE, GRID_SIZE);
+  }
+
+  if (gameOver) {
+    ctx.fillStyle = "rgba(0,0,0,0.8)";
+    ctx.fillRect(0,0,canvas.width, canvas.height);
+    ctx.fillStyle = "white";
+    ctx.font = "bold 40px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("GAME OVER", canvas.width/2, canvas.height/2);
+    ctx.font = "20px sans-serif";
+    ctx.fillText("새로고침(F5)하여 재도전", canvas.width/2, canvas.height/2 + 40);
+  }
+}
+
+/* --- 유틸 & 루프 --- */
+let mouseX=0, mouseY=0;
+canvas.addEventListener('mousemove', e => {
+  const rect = canvas.getBoundingClientRect();
+  mouseX = e.clientX - rect.left;
+  mouseY = e.clientY - rect.top;
+});
+
+function floatingText(x, y, text, color) {
+  particles.push({ x, y, vx: 0, vy: -1, life: 1.0, text, color });
+}
+
+function spawnExplosion(x, y, r, color) {
+  particles.push({ x, y, vx: 0, vy: 0, life: 0.2, r, color: "rgba(230,126,34,0.4)" });
+}
+
+function spawnHitEffect(x, y, color) {
+  for(let i=0; i<3; i++) {
+    particles.push({
+      x, y,
+      vx: (Math.random()-0.5)*4, vy: (Math.random()-0.5)*4,
+      life: 0.5, color
+    });
+  }
+}
+
+function updateUI() {
+  document.getElementById('ui-lives').innerText = lives;
+  document.getElementById('ui-money').innerText = money;
+  document.getElementById('ui-wave').innerText = wave;
+}
+
+function loop(now) {
+  const dt = Math.min((now - lastTime) / 1000, 0.1);
+  lastTime = now;
+  update(dt);
+  draw();
+  requestAnimationFrame(loop);
+}
+
+updateUI();
+loop(0);
+</script>
+</body>
+</html>
+이 버전에서 적들은 바깥쪽에서 스폰돼서 나선 경로를 따라 중앙 성으로 모여듭니다.
+돌려보고, 경로를 더 촘촘/덜 촘촘하게 바꾸고 싶거나 시작 위치를 한 쪽으로 치우치게 하고 싶으면 말해줘!
+
+나의 말:
+업로드한 이미지
+1. 지금보면 적의 이동경로가 촘촘하게 되어 있어서 그 사이에 타워를 지을 수가 없어.
+적이 이동하는 길이 점점 가운데로 모이게 하는 건 좋은데 길과 길 사이에 한 줄씩 비어 있어서
+그 사이에 타워를 건설할 수 있게 해줘.
+2. 그렇게 되면 타워가 적을 더 잘 공격할 수 있게 될 것 같아. 지금보다 타워의 데미지가 2분의 1로 축소되게 해줘. 그래야 게임 밸런스가 맞을 듯
+ChatGPT의 말:
+
+6m 52s 동안 생각함
+좋아,
+
+길과 길 사이에 한 줄씩 비우는 스파이럴 경로로 바꾸고
+
+타워 데미지는 1/2로 낮춘 전체 코드야.
+
+그냥 이걸 새 HTML 파일로 저장해서 돌리면 돼.
+
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <title>퀴즈 & 스파이럴 타워디펜스</title>
+  <style>
+    :root {
+      --bg-color: #222;
+      --panel-bg: #333;
+      --accent: #f1c40f;
+    }
+    body {
+      margin: 0;
+      background: #111;
+      color: #eee;
+      font-family: 'Segoe UI', sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      height: 100vh;
+      overflow: hidden;
+      user-select: none;
+    }
+    #game-container {
+      position: relative;
+      margin-top: 10px;
+      box-shadow: 0 0 20px rgba(0,0,0,0.8);
+    }
+    canvas {
+      display: block;
+      background: #2b3a2f;
+      border-radius: 4px 4px 0 0;
+      cursor: crosshair;
+    }
+    .ui-layer {
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%;
+      padding: 10px;
+      box-sizing: border-box;
+      display: flex;
+      justify-content: space-between;
+      pointer-events: none;
+    }
+    .stat-box {
+      background: rgba(0,0,0,0.6);
+      padding: 5px 12px;
+      border-radius: 20px;
+      font-weight: bold;
+      color: #fff;
+      font-size: 16px;
+    }
+    .life-text { color: #ff4444; font-size: 18px; text-shadow: 0 0 5px red; }
+    .gold-text { color: #f1c40f; }
+    #tower-selector {
+      position: absolute;
+      bottom: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 10px;
+      pointer-events: auto;
+    }
+    .tower-btn {
+      background: rgba(0,0,0,0.7);
+      border: 2px solid #555;
+      color: #ddd;
+      padding: 8px 12px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 14px;
+      text-align: center;
+      transition: all 0.2s;
+    }
+    .tower-btn:hover { background: rgba(255,255,255,0.1); }
+    .tower-btn.active {
+      border-color: #f1c40f;
+      background: rgba(241, 196, 15, 0.2);
+      color: #fff;
+      transform: translateY(-3px);
+    }
+    .key-hint {
+      display: block;
+      font-size: 10px;
+      color: #aaa;
+      margin-bottom: 2px;
+    }
+    #quiz-panel {
+      width: 900px;
+      height: 180px;
+      background: var(--panel-bg);
+      border-radius: 0 0 4px 4px;
+      display: flex;
+      flex-direction: column;
+      padding: 15px;
+      box-sizing: border-box;
+      border-top: 2px solid #444;
+    }
+    #q-text {
+      font-size: 18px;
+      font-weight: bold;
+      margin-bottom: 10px;
+      color: #fff;
+      text-align: center;
+    }
+    #a-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      grid-template-rows: 1fr 1fr;
+      gap: 8px;
+      height: 100%;
+    }
+    .answer-btn {
+      background: #444;
+      border: 1px solid #555;
+      color: #eee;
+      font-size: 15px;
+      border-radius: 6px;
+      cursor: pointer;
+      position: relative;
+      transition: background 0.1s;
+    }
+    .answer-btn:hover { background: #555; }
+    .answer-btn:active { transform: scale(0.98); }
+    .key-badge {
+      position: absolute;
+      left: 10px;
+      top: 50%;
+      transform: translateY(-50%);
+      background: rgba(0,0,0,0.5);
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 12px;
+      color: #aaa;
+    }
+    .correct { background: #27ae60 !important; color: white !important; border-color: #2ecc71 !important; }
+    .wrong { background: #c0392b !important; color: white !important; border-color: #e74c3c !important; }
+  </style>
+</head>
+<body>
+
+<div id="game-container">
+  <canvas id="game" width="900" height="540"></canvas>
+  
+  <div class="ui-layer">
+    <div class="stat-box life-text">♥ LIFE: <span id="ui-lives">20</span></div>
+    <div class="stat-box" style="color:#fff">WAVE: <span id="ui-wave">1</span></div>
+    <div class="stat-box gold-text">💰 GOLD: <span id="ui-money">100</span> (+10 per Quiz)</div>
+  </div>
+
+  <div id="tower-selector">
+    <div class="tower-btn active" onclick="selectTowerType('BASIC')" id="btn-BASIC">
+      <span class="key-hint">[Q]</span>
+      기본 타워<br><span style="color:#f1c40f">50G</span>
+    </div>
+    <div class="tower-btn" onclick="selectTowerType('SPLASH')" id="btn-SPLASH">
+      <span class="key-hint">[W]</span>
+      폭발 타워<br><span style="color:#f1c40f">80G</span>
+    </div>
+    <div class="tower-btn" onclick="selectTowerType('SNIPER')" id="btn-SNIPER">
+      <span class="key-hint">[E]</span>
+      저격 타워<br><span style="color:#f1c40f">120G</span>
+    </div>
+  </div>
+</div>
+
+<div id="quiz-panel">
+  <div id="q-text">문제를 불러오는 중...</div>
+  <div id="a-grid">
+    <button class="answer-btn" id="ans-0"><span class="key-badge">1</span> <span class="text"></span></button>
+    <button class="answer-btn" id="ans-1"><span class="key-badge">2</span> <span class="text"></span></button>
+    <button class="answer-btn" id="ans-2"><span class="key-badge">3</span> <span class="text"></span></button>
+    <button class="answer-btn" id="ans-3"><span class="key-badge">4</span> <span class="text"></span></button>
+  </div>
+</div>
+
+<script>
+/* ------------ 1. 퀴즈 ------------ */
+const QUIZ_DATA = [
+  { q: "지구를 둘러싸고 있는 공기의 층은?", a: ["바다", "대기", "구름", "숲"], correct: 1 },
+  { q: "뉴스를 볼 때 가장 중요한 태도는?", a: ["무조건 믿기", "비판적 비교", "댓글만 보기", "제목만 보기"], correct: 1 },
+  { q: "지구 온난화의 주범인 기체는?", a: ["산소", "이산화탄소", "질소", "수소"], correct: 1 },
+  { q: "교통신호 빨간불의 의미는?", a: ["출발", "서행", "정지", "비보호"], correct: 2 },
+  { q: "스마트폰 중독을 예방하려면?", a: ["사용시간 정하기", "밤새 하기", "밥먹을때 하기", "걸으면서 하기"], correct: 0 },
+  { q: "1회용품 줄이기에 해당하지 않는 것은?", a: ["텀블러 사용", "장바구니", "비닐봉투 남용", "손수건 사용"], correct: 2 },
+  { q: "우리나라 국보 1호는 (과거기준)?", a: ["남대문(숭례문)", "동대문", "경복궁", "석굴암"], correct: 0 },
+  { q: "인공지능(AI)의 대표적 기능은?", a: ["감정 느끼기", "스스로 학습", "밥 먹기", "잠자기"], correct: 1 },
+  { q: "재활용품 분리배출 표시가 없는 것은?", a: ["유리병", "캔", "일반 쓰레기", "플라스틱"], correct: 2 },
+  { q: "사이버 폭력을 당했을 때 행동은?", a: ["맞대응 욕설", "증거확보/신고", "참기", "컴퓨터 부수기"], correct: 1 },
+  { q: "다음 중 재생 에너지는?", a: ["석유", "석탄", "태양광", "천연가스"], correct: 2 },
+  { q: "조선시대 한글을 창제한 왕은?", a: ["태조", "정조", "세종대왕", "영조"], correct: 2 }
+];
+
+let currentQuiz = null;
+
+function loadNewQuiz() {
+  const idx = Math.floor(Math.random() * QUIZ_DATA.length);
+  currentQuiz = QUIZ_DATA[idx];
+  document.getElementById("q-text").textContent = `Q. ${currentQuiz.q}`;
+  for(let i=0; i<4; i++) {
+    const btn = document.getElementById(`ans-${i}`);
+    btn.querySelector(".text").textContent = currentQuiz.a[i];
+    btn.className = "answer-btn";
+    btn.onclick = () => submitAnswer(i);
+  }
+}
+
+function submitAnswer(idx) {
+  if (!currentQuiz) return;
+  const btn = document.getElementById(`ans-${idx}`);
+  if (idx === currentQuiz.correct) {
+    btn.classList.add("correct");
+    money += 10;
+    updateUI();
+    setTimeout(loadNewQuiz, 400);
+  } else {
+    btn.classList.add("wrong");
+    setTimeout(loadNewQuiz, 600);
+  }
+}
+
+document.addEventListener("keydown", (e) => {
+  if (["1","2","3","4"].includes(e.key)) submitAnswer(parseInt(e.key)-1);
+  if (e.key.toLowerCase() === 'q') selectTowerType('BASIC');
+  if (e.key.toLowerCase() === 'w') selectTowerType('SPLASH');
+  if (e.key.toLowerCase() === 'e') selectTowerType('SNIPER');
+});
+
+loadNewQuiz();
+
+/* ------------ 2. 게임 ------------ */
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+const GRID_SIZE = 30;
+const COLS = canvas.width / GRID_SIZE;
+const ROWS = canvas.height / GRID_SIZE;
+
+let lives = 20;
+let money = 100;
+let wave = 1;
+let score = 0;
+let gameOver = false;
+let lastTime = performance.now();
+
+let enemies = [];
+let towers = [];
+let projectiles = [];
+let particles = [];
+let castleShake = 0;
+
+const TOWER_TYPES = {
+  BASIC:  { name:"기본",  cost:50, range:120, damage:7.5, fireRate:0.8,  color:"#3498db" },
+  SPLASH: { name:"폭발",  cost:80, range:90,  damage:10,  fireRate:1.5, splashRadius:70, color:"#e67e22" },
+  SNIPER: { name:"저격",  cost:120,range:250, damage:40,  fireRate:2.2, color:"#9b59b6" }
+};
+let selectedType = "BASIC";
+
+/* --- 스파이럴 경로 (링 사이 한 줄 공백) --- */
+const path = [];
+
+function pushPathCell(col, row) {
+  const last = path[path.length - 1];
+  if (last && last.col === col && last.row === row) return;
+  path.push({
+    col,
+    row,
+    x: col * GRID_SIZE + GRID_SIZE / 2,
+    y: row * GRID_SIZE + GRID_SIZE / 2
+  });
+}
+
+function generateSpiralPath() {
+  path.length = 0;
+  let left = 1, right = COLS - 2, top = 1, bottom = ROWS - 2;
+
+  while (left <= right && top <= bottom) {
+    // 바깥 사각형 한 바퀴
+    for (let c = left; c <= right; c++) pushPathCell(c, top);
+    for (let r = top + 1; r <= bottom; r++) pushPathCell(right, r);
+    if (bottom > top) {
+      for (let c = right - 1; c >= left; c--) pushPathCell(c, bottom);
+    }
+    if (right > left) {
+      for (let r = bottom - 1; r > top; r--) pushPathCell(left, r);
+    }
+
+    // 경계 2칸씩 안으로 → 링 사이 한 줄 비움
+    left += 2; right -= 2; top += 2; bottom -= 2;
+
+    // 다음 링으로 이어지는 통로
+    if (left <= right && top <= bottom) {
+      let { col:c, row:r } = path[path.length - 1];
+      const targetC = left, targetR = top;
+      while (c !== targetC || r !== targetR) {
+        if (c < targetC) c++;
+        else if (c > targetC) c--;
+        else if (r < targetR) r++;
+        else if (r > targetR) r--;
+        pushPathCell(c, r);
+      }
+    }
+  }
+
+  // 마지막에서 중앙 성까지 통로 연결
+  let centerC = Math.floor(COLS / 2);
+  let centerR = Math.floor(ROWS / 2);
+  let { col:c, row:r } = path[path.length - 1];
+  while (c !== centerC || r !== centerR) {
+    if (c < centerC) c++;
+    else if (c > centerC) c--;
+    else if (r < centerR) r++;
+    else if (r > centerR) r--;
+    pushPathCell(c, r);
+  }
+}
+
+generateSpiralPath();
+const CASTLE_GRID_COL = Math.floor(COLS / 2);
+const CASTLE_GRID_ROW = Math.floor(ROWS / 2);
+const CASTLE_POS = {
+  x: CASTLE_GRID_COL * GRID_SIZE + GRID_SIZE/2,
+  y: CASTLE_GRID_ROW * GRID_SIZE + GRID_SIZE/2
+};
+
+/* --- 웨이브 --- */
+let spawnTimer = 0;
+let spawnInterval = 1.2;
+let waveCount = 0;
+let waveTotal = 10;
+
+function updateWave(dt) {
+  if (waveCount < waveTotal) {
+    spawnTimer += dt;
+    if (spawnTimer >= spawnInterval) {
+      spawnEnemy();
+      spawnTimer = 0;
+      waveCount++;
+    }
+  } else if (enemies.length === 0) {
+    wave++;
+    waveTotal += 2;
+    waveCount = 0;
+    spawnInterval = Math.max(0.3, 1.2 - wave * 0.05);
+    updateUI();
+  }
+}
+
+function spawnEnemy() {
+  const hpBase = 30 + (wave * wave * 3);
+  const start = path[0];
+  enemies.push({
+    x: start.x, y: start.y,
+    pathIdx: 0,
+    hp: hpBase, maxHp: hpBase,
+    speed: 60 + wave * 2,
+    r: 10
+  });
+}
+
+/* --- 타워 설치 --- */
+function selectTowerType(type) {
+  selectedType = type;
+  document.querySelectorAll('.tower-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById(`btn-${type}`).classList.add('active');
+}
+
+canvas.addEventListener("mousedown", (e) => {
+  if (gameOver) return;
+  const rect = canvas.getBoundingClientRect();
+  const mx = e.clientX - rect.left;
+  const my = e.clientY - rect.top;
+  
+  const gx = Math.floor(mx / GRID_SIZE) * GRID_SIZE + GRID_SIZE/2;
+  const gy = Math.floor(my / GRID_SIZE) * GRID_SIZE + GRID_SIZE/2;
+  const gCol = Math.floor(gx / GRID_SIZE);
+  const gRow = Math.floor(gy / GRID_SIZE);
+
+  // 길 위 / 성 위 / 기존 타워 위치 체크
+  const onPath = path.some(p => p.col === gCol && p.row === gRow);
+  const exist = towers.find(t => t.col === gCol && t.row === gRow);
+  const distCastle = Math.hypot(gx - CASTLE_POS.x, gy - CASTLE_POS.y);
+
+  if (onPath || exist || distCastle < 20) {
+    floatingText(mx, my, "설치 불가", "#e74c3c");
+    return;
+  }
+
+  const spec = TOWER_TYPES[selectedType];
+  if (money >= spec.cost) {
+    money -= spec.cost;
+    towers.push({ x: gx, y: gy, col:gCol, row:gRow, type: selectedType, cooldown: 0, angle: 0 });
+    updateUI();
+    floatingText(gx, gy, "-"+spec.cost, "#f1c40f");
+  } else {
+    floatingText(mx, my, "골드 부족!", "#e74c3c");
+  }
+});
+
+/* --- 업데이트 --- */
+function update(dt) {
+  if (gameOver) return;
+  updateWave(dt);
+
+  // 적 이동
+  for (let i = enemies.length - 1; i >= 0; i--) {
+    let e = enemies[i];
+    const target = path[e.pathIdx + 1];
+    if (target) {
+      const dx = target.x - e.x;
+      const dy = target.y - e.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist < e.speed * dt) {
+        e.x = target.x; e.y = target.y;
+        e.pathIdx++;
+      } else {
+        e.x += (dx/dist) * e.speed * dt;
+        e.y += (dy/dist) * e.speed * dt;
+      }
+    } else {
+      lives--;
+      castleShake = 0.5;
+      enemies.splice(i, 1);
+      updateUI();
+      if (lives <= 0) gameOver = true;
+    }
+  }
+
+  // 타워 공격
+  towers.forEach(t => {
+    t.cooldown -= dt;
+    if (t.cooldown <= 0) {
+      const spec = TOWER_TYPES[t.type];
+      let target = null;
+
+      for (let e of enemies) {
+        const d = Math.hypot(e.x - t.x, e.y - t.y);
+        if (d <= spec.range) {
+          if (t.type === 'SNIPER') {
+            if (!target || e.hp > target.hp) target = e;
+          } else {
+            target = e;
+            break;
+          }
+        }
+      }
+
+      if (target) {
+        projectiles.push({
+          x: t.x, y: t.y,
+          tx: target.x, ty: target.y,
+          target,
+          type: t.type,
+          speed: t.type === 'SNIPER' ? 800 : 400,
+          damage: spec.damage,
+          splash: spec.splashRadius || 0
+        });
+        t.cooldown = spec.fireRate;
+        t.angle = Math.atan2(target.y - t.y, target.x - t.x);
+      }
+    }
+  });
+
+  // 투사체
+  for (let i = projectiles.length - 1; i >= 0; i--) {
+    let p = projectiles[i];
+    let tx = p.tx, ty = p.ty;
+    if (p.target && !enemies.includes(p.target)) p.target = null;
+    if (p.target) { tx = p.target.x; ty = p.target.y; }
+
+    const dx = tx - p.x;
+    const dy = ty - p.y;
+    const dist = Math.hypot(dx, dy);
+
+    if (dist < p.speed * dt) {
+      hitEnemy(p, tx, ty);
+      projectiles.splice(i, 1);
+    } else {
+      p.x += (dx/dist) * p.speed * dt;
+      p.y += (dy/dist) * p.speed * dt;
+    }
+  }
+
+  particles.forEach(p => { p.x += p.vx; p.y += p.vy; p.life -= dt; });
+  particles = particles.filter(p => p.life > 0);
+
+  if (castleShake > 0) castleShake -= dt;
+}
+
+function hitEnemy(p, x, y) {
+  if (p.splash > 0) {
+    spawnExplosion(x, y, p.splash);
+    enemies.forEach(e => {
+      if (Math.hypot(e.x - x, e.y - y) <= p.splash) {
+        e.hp -= p.damage;
+        checkDead(e);
+      }
+    });
+  } else if (p.target) {
+    p.target.hp -= p.damage;
+    spawnHitEffect(p.target.x, p.target.y, "#fff");
+    checkDead(p.target);
+  }
+}
+
+function checkDead(e) {
+  if (e.hp <= 0) {
+    const idx = enemies.indexOf(e);
+    if (idx > -1) enemies.splice(idx, 1);
+    score += 10;
+  }
+}
+
+/* --- 렌더링 --- */
+function draw() {
+  ctx.fillStyle = "#222";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  
+  // 그리드
+  ctx.strokeStyle = "rgba(255,255,255,0.05)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for(let x=0; x<=canvas.width; x+=GRID_SIZE){ ctx.moveTo(x,0); ctx.lineTo(x,canvas.height); }
+  for(let y=0; y<=canvas.height; y+=GRID_SIZE){ ctx.moveTo(0,y); ctx.lineTo(canvas.width,y); }
+  ctx.stroke();
+
+  // 길
+  ctx.strokeStyle = "#444";
+  ctx.lineWidth = GRID_SIZE * 0.7;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.beginPath();
+  ctx.moveTo(path[0].x, path[0].y);
+  path.forEach(p => ctx.lineTo(p.x, p.y));
+  ctx.stroke();
+
+  // 성(중앙)
+  const cx = CASTLE_POS.x + (Math.random()-0.5) * castleShake * 20;
+  const cy = CASTLE_POS.y + (Math.random()-0.5) * castleShake * 20;
+  ctx.fillStyle = "#e74c3c";
+  ctx.beginPath();
+  ctx.moveTo(cx-15, cy+15);
+  ctx.lineTo(cx+15, cy+15);
+  ctx.lineTo(cx+15, cy-5);
+  ctx.lineTo(cx+5, cy+5);
+  ctx.lineTo(cx, cy-15);
+  ctx.lineTo(cx-5, cy+5);
+  ctx.lineTo(cx-15, cy-5);
+  ctx.fill();
+
+  // 타워
+  towers.forEach(t => {
+    const spec = TOWER_TYPES[t.type];
+    ctx.save();
+    ctx.translate(t.x, t.y);
+    ctx.fillStyle = "#555";
+    ctx.fillRect(-12, -12, 24, 24);
+    ctx.fillStyle = spec.color;
+    ctx.beginPath();
+    if (t.type === 'BASIC') {
+      ctx.fillRect(-8, -8, 16, 16);
+    } else if (t.type === 'SPLASH') {
+      for (let i = 0; i < 6; i++) {
+        const ang = i * Math.PI / 3;
+        ctx.lineTo(10 * Math.cos(ang), 10 * Math.sin(ang));
+      }
+      ctx.fill();
+    } else if (t.type === 'SNIPER') {
+      ctx.rotate(t.angle);
+      ctx.moveTo(12, 0);
+      ctx.lineTo(-8, 7);
+      ctx.lineTo(-8, -7);
+      ctx.fill();
+    }
+    ctx.restore();
+  });
+
+  // 적
+  enemies.forEach(e => {
+    ctx.fillStyle = "#e74c3c";
+    ctx.beginPath();
+    ctx.arc(e.x, e.y, 8, 0, Math.PI*2);
+    ctx.fill();
+    const hpPct = e.hp / e.maxHp;
+    ctx.fillStyle = "red";
+    ctx.fillRect(e.x-10, e.y-14, 20, 4);
+    ctx.fillStyle = "#0f0";
+    ctx.fillRect(e.x-10, e.y-14, 20*hpPct, 4);
+  });
+
+  // 투사체
+  projectiles.forEach(p => {
+    ctx.fillStyle = TOWER_TYPES[p.type].color;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 4, 0, Math.PI*2);
+    ctx.fill();
+  });
+
+  // 파티클
+  particles.forEach(p => {
+    ctx.globalAlpha = p.life;
+    if (p.text) {
+      ctx.fillStyle = p.color;
+      ctx.font = "bold 14px sans-serif";
+      ctx.fillText(p.text, p.x, p.y);
+    } else {
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r || 2, 0, Math.PI*2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1.0;
+  });
+
+  // 설치 가이드
+  if (!gameOver) {
+    const mx = mouseX, my = mouseY;
+    const gx = Math.floor(mx / GRID_SIZE) * GRID_SIZE + GRID_SIZE/2;
+    const gy = Math.floor(my / GRID_SIZE) * GRID_SIZE + GRID_SIZE/2;
+    const spec = TOWER_TYPES[selectedType];
+    
+    ctx.beginPath();
+    ctx.arc(gx, gy, spec.range, 0, Math.PI*2);
+    ctx.fillStyle = "rgba(255,255,255,0.08)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,0.3)";
+    ctx.stroke();
+
+    ctx.strokeStyle = spec.color;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(gx - GRID_SIZE/2, gy - GRID_SIZE/2, GRID_SIZE, GRID_SIZE);
+  }
+
+  if (gameOver) {
+    ctx.fillStyle = "rgba(0,0,0,0.8)";
+    ctx.fillRect(0,0,canvas.width, canvas.height);
+    ctx.fillStyle = "white";
+    ctx.font = "bold 40px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("GAME OVER", canvas.width/2, canvas.height/2);
+    ctx.font = "20px sans-serif";
+    ctx.fillText("새로고침(F5)하여 재도전", canvas.width/2, canvas.height/2 + 40);
+  }
+}
+
+/* --- 유틸 & 루프 --- */
+let mouseX=0, mouseY=0;
+canvas.addEventListener('mousemove', e => {
+  const rect = canvas.getBoundingClientRect();
+  mouseX = e.clientX - rect.left;
+  mouseY = e.clientY - rect.top;
+});
+
+function floatingText(x, y, text, color) {
+  particles.push({ x, y, vx:0, vy:-1, life:1.0, text, color });
+}
+
+function spawnExplosion(x, y, r) {
+  particles.push({ x, y, vx:0, vy:0, life:0.2, r, color:"rgba(230,126,34,0.4)" });
+}
+
+function spawnHitEffect(x, y, color) {
+  for(let i=0; i<3; i++) {
+    particles.push({
+      x, y,
+      vx:(Math.random()-0.5)*4,
+      vy:(Math.random()-0.5)*4,
+      life:0.5,
+      color
+    });
+  }
+}
+
+function updateUI() {
+  document.getElementById('ui-lives').innerText = lives;
+  document.getElementById('ui-money').innerText = money;
+  document.getElementById('ui-wave').innerText = wave;
+}
+
+function loop(now) {
+  const dt = Math.min((now - lastTime) / 1000, 0.1);
+  lastTime = now;
+  update(dt);
+  draw();
+  requestAnimationFrame(loop);
+}
+
+updateUI();
+loop(0);
+</script>
+</body>
+</html>
+이제 링 사이에 한 줄씩 비어서 그 사이에 타워를 지을 수 있고,
+타워 데미지는 반으로 줄어들어서 난이도도 맞춰졌을 거야.
+해보고 “길 더 넓게/좁게”, “웨이브 속도 조절” 이런 거 또 손보고 싶으면 말해줘!
+
+나의 말:
+아까 시사상식 100문제 내줬잖아. 그거 코드에 붙여넣을 수 있는 양식으로 다시 써주겠니?
+ChatGPT의 말:
+
+3m 24s 동안 생각함
+바로 붙여넣어서 쓸 수 있게 JS 배열로 만들어 줄게요.
+형식은 지금 게임에서 쓰는 것과 같게 q / a / correct 로 했어요.
+(correct는 0부터 시작하는 인덱스입니다.)
+
+const QUIZ_SISA = [
+  { q: "우리가 사는 지구를 둘러싸고 있는 공기의 층을 뭐라고 할까?",
+    a: ["바다", "대기", "구름", "숲"], correct: 1 },
+  { q: "뉴스를 볼 때 가장 중요한 태도는?",
+    a: ["제목만 보고 믿는다", "여러 자료를 비교해서 본다", "댓글만 보고 판단한다", "친구가 말한 것만 믿는다"], correct: 1 },
+  { q: "인터넷에서 모르는 사람이 개인정보를 물어볼 때 해야 할 일은?",
+    a: ["다 알려준다", "일부만 알려준다", "절대 알려주지 않는다", "사진만 보내 준다"], correct: 2 },
+  { q: "지구가 점점 더워지는 현상을 뭐라고 하나?",
+    a: ["산성비", "사막화", "지구 온난화", "홍수"], correct: 2 },
+  { q: "쓰레기를 줄이기 위한 행동이 아닌 것은?",
+    a: ["재사용", "재활용", "줄이기", "아무 데나 버리기"], correct: 3 },
+  { q: "스마트폰을 너무 오래 사용할 때 생길 수 있는 문제로 알맞은 것은?",
+    a: ["시력이 나빠질 수 있다", "키가 갑자기 커진다", "잠이 전혀 안 온다", "배가 자동으로 부른다"], correct: 0 },
+  { q: "기후 변화의 주요 원인이 되는 기체는?",
+    a: ["산소", "이산화탄소", "헬륨", "수소"], correct: 1 },
+  { q: "교통안전 삼색 신호등에서 '빨간불'의 의미는?",
+    a: ["준비", "서행", "정지", "빨리 가기"], correct: 2 },
+  { q: "학교에서 괴롭힘(왕따)을 당하는 친구를 봤을 때 올바른 행동은?",
+    a: ["모른 척한다", "같이 놀린다", "믿을 만한 어른에게 알린다", "사진을 찍어 올린다"], correct: 2 },
+  { q: "숲 속 나무가 하는 일로 알맞지 않은 것은?",
+    a: ["공기를 깨끗하게 한다", "동물의 집이 된다", "산소를 만든다", "쓰레기를 만든다"], correct: 3 },
+
+  { q: "재난이 났을 때 방송이나 문자로 알려 주는 내용을 뭐라고 할까?",
+    a: ["게임 공지", "광고", "재난 경보", "사용 설명서"], correct: 2 },
+  { q: "인터넷에서 남을 놀리거나 욕하는 행동을 뭐라고 할까?",
+    a: ["사이버 폭력", "친절한 말", "칭찬", "응원"], correct: 0 },
+  { q: "물을 아끼는 방법으로 알맞은 것은?",
+    a: ["양치할 때 수도를 계속 틀어 둔다", "샤워 시간을 줄인다", "욕조에 물을 가득 받는다", "빨래를 아주 조금씩 자주 한다"], correct: 1 },
+  { q: "'플로깅'은 어떤 활동일까?",
+    a: ["달리며 쓰레기를 줍는 활동", "물속에서 요리하는 활동", "눈 오는 날만 걷는 활동", "게임하면서 운동하는 활동"], correct: 0 },
+  { q: "우리가 사는 나라의 이름은?",
+    a: ["일본", "중국", "대한민국", "미국"], correct: 2 },
+  { q: "우리나라의 국기를 무엇이라고 부를까?",
+    a: ["일장기", "성조기", "태극기", "오성홍기"], correct: 2 },
+  { q: "지진이 났을 때 가장 먼저 해야 할 행동은?",
+    a: ["창문 밖을 본다", "탁자 밑이나 책상 아래로 몸을 숨긴다", "엘리베이터를 탄다", "베란다로 뛰어나간다"], correct: 1 },
+  { q: "바다에 플라스틱이 많아지면 가장 먼저 피해를 보는 것은?",
+    a: ["자동차", "건물", "바다 생물", "산"], correct: 2 },
+  { q: "우리나라에서 한글을 만든 사람은?",
+    a: ["세종대왕", "이순신 장군", "신사임당", "장영실"], correct: 0 },
+  { q: "에너지 중에서 햇빛을 이용해 만드는 에너지는?",
+    a: ["석탄 에너지", "태양 에너지", "석유 에너지", "원자력 에너지"], correct: 1 },
+
+  { q: "도서관에서 지켜야 할 예절이 아닌 것은?",
+    a: ["조용히 한다", "책을 깨끗이 다룬다", "음식물을 먹는다", "빌린 책은 제때 반납한다"], correct: 2 },
+  { q: "비닐봉지 대신 여러 번 사용할 수 있는 가방을 뭐라고 할까?",
+    a: ["일회용 가방", "장바구니", "클라우드", "메모장"], correct: 1 },
+  { q: "우리나라에서 가장 많이 사용하는 화폐 단위는?",
+    a: ["엔", "달러", "유로", "원"], correct: 3 },
+  { q: "뉴스 기사를 읽을 때 '누가, 언제, 어디서, 무엇을, 왜, 어떻게'를 살펴보는 이유는?",
+    a: ["기사를 빨리 지우려고", "내용을 정확히 이해하려고", "광고를 보려고", "사진만 보려고"], correct: 1 },
+  { q: "'탄소 발자국'을 줄이는 데 도움이 되는 행동은?",
+    a: ["가까운 거리도 차를 탄다", "엘리베이터만 탄다", "대중교통이나 걷기를 이용한다", "전기를 계속 켜 둔다"], correct: 2 },
+  { q: "페트병을 버릴 때 가장 좋은 방법은?",
+    a: ["뚜껑과 라벨을 떼고 압축해서 분리배출", "그냥 꽉 채워서 버린다", "내용물을 안 비우고 버린다", "아무 쓰레기통에 버린다"], correct: 0 },
+  { q: "인터넷에서 본 정보가 사실인지 확인하는 행동을 뭐라고 할까?",
+    a: ["좋아요 누르기", "공유하기", "사실 확인(팩트 체크)", "스크롤 내리기"], correct: 2 },
+  { q: "지구의 바다가 더워지고 바닷물이 부풀어 오르는 현상은?",
+    a: ["해수면 상승", "산불", "지진", "분화"], correct: 0 },
+  { q: "우리나라의 대표 전통 악기는?",
+    a: ["피아노", "기타", "가야금", "바이올린"], correct: 2 },
+  { q: "스마트폰 사용 시간을 스스로 정하고 지키는 행동은?",
+    a: ["자제력", "무시", "과소비", "게임력"], correct: 0 },
+
+  { q: "다른 나라의 문화를 존중하는 태도를 뭐라고 할까?",
+    a: ["차별", "편견", "문화 존중", "따돌림"], correct: 2 },
+  { q: "우리나라의 대표적인 전통 의상은?",
+    a: ["기모노", "치파오", "한복", "드레스"], correct: 2 },
+  { q: "미세먼지가 많은 날 해야 할 행동으로 알맞은 것은?",
+    a: ["창문을 활짝 연다", "야외에서 오래 뛴다", "마스크를 쓰고 외출을 줄인다", "먼지를 더 일으킨다"], correct: 2 },
+  { q: "'에코백'을 사용하는 이유는?",
+    a: ["유행이기 때문에", "플라스틱 쓰레기를 줄이기 위해", "무겁게 들려고", "장난감으로 쓰려고"], correct: 1 },
+  { q: "길을 걷다가 길 잃은 반려동물을 발견했을 때 해야 할 행동이 아닌 것은?",
+    a: ["안전한 곳에 묶어 둔다", "보호소나 경찰, 어른에게 알린다", "그냥 데리고 집에 온다", "목줄에 적힌 연락처를 확인한다"], correct: 2 },
+  { q: "태풍이 올 때 준비해야 할 일이 아닌 것은?",
+    a: ["창문을 잘 잠근다", "밖에 있는 물건을 치운다", "강한 비바람 속에 일부러 나간다", "날씨 예보를 잘 본다"], correct: 2 },
+  { q: "'메타버스'라고 부르는 것은?",
+    a: ["바닷속 도시", "가상 세계, 온라인 공간", "우주선 이름", "새로운 스포츠"], correct: 1 },
+  { q: "'인공지능(AI)'이 할 수 있는 일과 거리가 먼 것은?",
+    a: ["사진을 보고 사물을 구별한다", "사람 말을 알아듣고 대답한다", "감정을 완벽하게 느낀다", "바둑이나 체스를 둔다"], correct: 2 },
+  { q: "기후 변화로 인해 여름이 점점 더워지는 현상을 줄이기 위해 우리가 할 수 없는 것은?",
+    a: ["나무 심기", "에너지 절약", "쓰레기 줄이기", "일부러 전기를 많이 쓰기"], correct: 3 },
+  { q: "'제로 웨이스트'는 어떤 생활을 말할까?",
+    a: ["쓰레기를 거의 만들지 않는 생활", "쓰레기를 모아 두는 생활", "쓰레기로 장난치는 생활", "모두 불태우는 생활"], correct: 0 },
+
+  { q: "학교에서 친구와 의견이 다를 때 가장 좋은 태도는?",
+    a: ["무조건 내 말만 맞다고 한다", "소리를 지른다", "서로의 의견을 듣고 대화한다", "말을 하지 않는다"], correct: 2 },
+  { q: "'업사이클링'은?",
+    a: ["쓰레기를 아무 데나 버리는 것", "버려진 물건을 더 가치 있게 다시 만드는 것", "물건을 한 번만 쓰고 버리는 것", "새 물건만 사는 것"], correct: 1 },
+  { q: "'친환경 교통수단'이 아닌 것은?",
+    a: ["자전거", "전기버스", "지하철", "혼자 타는 승용차"], correct: 3 },
+  { q: "우리나라에서 대표적인 전통 놀이가 아닌 것은?",
+    a: ["윷놀이", "공기놀이", "컴퓨터 게임", "제기차기"], correct: 2 },
+  { q: "지구의 생물을 다양하게 지키는 것을 뭐라고 할까?",
+    a: ["생물 파괴", "생물 다양성 보전", "생물 숨기기", "생물 몰아내기"], correct: 1 },
+  { q: "'디지털 발자국'이란?",
+    a: ["모래사장 발자국", "인터넷에 남는 사용 기록", "운동장에서 난 발자국", "동물 발자국"], correct: 1 },
+  { q: "인터넷에서 다른 사람의 사진을 허락 없이 올리면 어떤 문제가 될까?",
+    a: ["예의 바른 행동", "초상권 침해", "친절한 행동", "선물"], correct: 1 },
+  { q: "자연재해가 아닌 것은?",
+    a: ["지진", "홍수", "태풍", "교통사고"], correct: 3 },
+  { q: "바다를 지키기 위한 국제적인 날은?",
+    a: ["세계 바다의 날", "세계 책의 날", "세계 과일의 날", "세계 잠의 날"], correct: 0 },
+  { q: "우리나라에서 '어린이날'은 언제일까?",
+    a: ["1월 1일", "5월 5일", "10월 3일", "12월 25일"], correct: 1 },
+
+  { q: "'윤리적인 소비'는 어떤 소비일까?",
+    a: ["가장 싼 것만 사는 소비", "환경과 사람을 생각하면서 물건을 사는 소비", "많이 사서 버리는 소비", "광고만 보고 사는 소비"], correct: 1 },
+  { q: "이상 기후로 여름에 비가 너무 많이 오는 현상은?",
+    a: ["가뭄", "폭우·집중호우", "지진", "화산 폭발"], correct: 1 },
+  { q: "'저작권'은 무엇을 보호하는 권리일까?",
+    a: ["돈", "땅", "창작한 사람의 작품", "옷"], correct: 2 },
+  { q: "스마트폰·게임을 너무 오래 해서 일상생활에 문제가 생기는 상태를 뭐라고 할까?",
+    a: ["인터넷 장애", "게임 팁", "과의존, 중독", "레벨업"], correct: 2 },
+  { q: "쓰레기를 줄이기 위한 슬로건 '3R'에 들어가지 않는 것은?",
+    a: ["Reduce(줄이기)", "Reuse(다시 쓰기)", "Recycle(재활용)", "Repeat(계속 쓰기)"], correct: 3 },
+  { q: "'공유 자전거'를 사용하는 이유와 가장 거리가 먼 것은?",
+    a: ["교통 혼잡 줄이기", "운동하기", "환경 보호", "자동차 판매 늘리기"], correct: 3 },
+  { q: "'공익 광고'의 목적은?",
+    a: ["물건을 팔기 위해", "사람들을 웃기기 위해", "사회에 도움이 되는 메시지를 알리기 위해", "게임을 홍보하기 위해"], correct: 2 },
+  { q: "우리나라에서 산불이 났을 때 해서는 안 되는 행동은?",
+    a: ["산에 가지 않는다", "불씨를 잘 끈다", "쓰레기를 태운다", "신고 전화(119)를 한다"], correct: 2 },
+  { q: "'1회용품 줄이기'에 해당하지 않는 것은?",
+    a: ["개인 컵 사용", "개인 젓가락 사용", "비닐봉지 여러 개 사용", "텀블러 사용"], correct: 2 },
+  { q: "'친환경 에너지'가 아닌 것은?",
+    a: ["태양광", "풍력", "석탄", "수력"], correct: 2 },
+
+  { q: "학교 폭력을 막기 위한 캠페인 문구로 가장 알맞은 것은?",
+    a: ["모른 척이 최고", "한 번쯤은 괜찮아", "함께 지켜요, 친구의 안전", "약한 친구, 그냥 두자"], correct: 2 },
+  { q: "'기부'란?",
+    a: ["남의 물건을 빼앗는 것", "돈이나 물건을 어려운 사람에게 주는 것", "필요한 것만 사는 것", "돈을 모으는 것"], correct: 1 },
+  { q: "지구를 지키는 '작은 실천'이 아닌 것은?",
+    a: ["불필요한 불 끄기", "물 틀어 놓고 양치하기", "장바구니 사용하기", "가까운 곳은 걸어 가기"], correct: 1 },
+  { q: "'스마트시티'의 특징과 거리가 먼 것은?",
+    a: ["정보기술 활용", "편리한 교통", "깨끗한 환경", "아무 계획 없는 도시"], correct: 3 },
+  { q: "뉴스에서 '환경 보호'를 다룰 때 볼 수 있는 장면이 아닌 것은?",
+    a: ["나무 심기", "쓰레기 줍기", "공장 굴뚝 연기 줄이기", "쓰레기를 강에 버리기"], correct: 3 },
+  { q: "'선플'이란?",
+    a: ["선물 플러스", "좋은 댓글", "선생님 플러스", "선거 플러스"], correct: 1 },
+  { q: "태양, 바람, 물처럼 자연에서 얻는 에너지를 뭐라고 할까?",
+    a: ["화석 에너지", "신재생 에너지", "고갈 에너지", "위험 에너지"], correct: 1 },
+  { q: "지하철에서 지켜야 할 예절이 아닌 것은?",
+    a: ["어른께 자리를 양보한다", "큰 소리로 떠든다", "줄을 서서 기다린다", "음식물을 먹지 않는다"], correct: 1 },
+  { q: "'세계 환경의 날'과 가장 관련 깊은 활동은?",
+    a: ["게임 대회", "나무 심기, 쓰레기 줍기", "노래방 가기", "쇼핑몰 가기"], correct: 1 },
+  { q: "'노키즈존' 논쟁에서 이야기하는 주제와 가장 가까운 것은?",
+    a: ["아이들의 놀이 시간", "어린이와 어른의 공존, 차별 문제", "게임 시간", "시험 범위"], correct: 1 },
+
+  { q: "'QR코드'를 사용하면 할 수 있는 일은?",
+    a: ["종이를 접는다", "정보를 빠르게 불러온다", "사진을 지운다", "음식 맛을 바꾼다"], correct: 1 },
+  { q: "'스마트폰 좀비(스몸비)'란?",
+    a: ["좀비 게임 캐릭터", "스마트폰만 보며 걷는 사람", "휴대폰 수리 기사", "새 휴대폰"], correct: 1 },
+  { q: "우리나라의 대표적인 IT 제품이 아닌 것은?",
+    a: ["스마트폰", "반도체", "우주 엘리베이터", "TV"], correct: 2 },
+  { q: "환경을 생각하는 '착한 전기' 사용 습관이 아닌 것은?",
+    a: ["사용하지 않는 콘센트 뽑기", "낮에는 자연광 사용", "잠잘 때 TV 켜 두기", "에어컨 적당히 사용하기"], correct: 2 },
+  { q: "'탄소 중립'의 목표는?",
+    a: ["탄소를 더 많이 만들기", "배출된 탄소 양을 0에 가깝게 만들기", "탄소를 모아서 팔기", "탄소를 숨기기"], correct: 1 },
+  { q: "'장애인 접근성'을 높이는 시설이 아닌 것은?",
+    a: ["엘리베이터", "경사로", "점자 블록", "높은 계단만 만들기"], correct: 3 },
+  { q: "뉴스에서 '고령화 사회'는 어떤 사회일까?",
+    a: ["아이가 많은 사회", "나이가 많은 어른이 많은 사회", "학생이 없는 사회", "모두가 같은 나이인 사회"], correct: 1 },
+  { q: "'공정 무역' 제품을 사는 이유와 가장 가까운 것은?",
+    a: ["더 싸서", "생산자에게 정당한 대가를 주기 위해", "맛이 없어서", "디자인이 별로라서"], correct: 1 },
+  { q: "학교 앞에서 차들이 속도를 줄여야 하는 이유는?",
+    a: ["길이 좁아서", "학생들의 안전을 위해", "소리를 더 내려고", "연료를 많이 쓰려고"], correct: 1 },
+  { q: "'온라인 수업'의 장점이 아닌 것은?",
+    a: ["집에서도 수업 가능", "멀리 있는 선생님과 수업", "언제든지 다시 보기 가능(녹화일 때)", "친구들을 전혀 볼 수 없다"], correct: 3 },
+
+  { q: "'블록체인' 기술과 가장 관련 깊은 것은?",
+    a: ["종이접기", "정보를 여러 곳에 나누어 안전하게 저장", "운동 경기", "그림 그리기"], correct: 1 },
+  { q: "'기상 캐스터'는 어떤 일을 할까?",
+    a: ["음식을 만든다", "날씨 정보를 전한다", "음악을 연주한다", "운동 경기를 한다"], correct: 1 },
+  { q: "'비닐하우스 효과'는?",
+    a: ["온실 안이 따뜻해지는 것처럼 지구 기온이 오르는 현상", "하우스 가격이 내려가는 것", "집에 비닐을 씌우는 것", "비닐을 접는 기술"], correct: 0 },
+  { q: "'공공장소'의 예가 아닌 것은?",
+    a: ["공원", "도서관", "우리 집 거실", "학교"], correct: 2 },
+  { q: "뉴스에서 'AI 스피커'가 하는 일은?",
+    a: ["사람 대신 밥 먹기", "음성으로 명령을 듣고 음악을 틀거나 정보를 알려 주기", "대신 시험 보기", "운동 시켜 주기"], correct: 1 },
+  { q: "온라인 게임에서 '비매너 행동'이 아닌 것은?",
+    a: ["욕설", "고의로 게임을 망치기", "초보를 도와주기", "팀원을 괴롭히기"], correct: 2 },
+  { q: "'지속 가능한 발전'의 뜻과 가장 가까운 것은?",
+    a: ["지금만 잘 살면 된다", "다음 세대도 살 수 있도록 자연과 경제를 함께 생각하는 발전", "자연을 모두 써 버리는 발전", "돈만 많이 버는 발전"], correct: 1 },
+  { q: "'리필 스테이션'이란?",
+    a: ["휴대폰 충전소", "내용물만 다시 채워 넣을 수 있는 가게", "물놀이장", "영화관"], correct: 1 },
+  { q: "'반려동물'을 키울 때 지켜야 할 예절이 아닌 것은?",
+    a: ["예방접종", "산책 시 목줄 사용", "배설물 치우기", "이웃에게 맡기고 연락 안 하기"], correct: 3 },
+  { q: "'디지털 시민'에게 필요한 태도가 아닌 것은?",
+    a: ["서로 존중하는 말 쓰기", "개인정보 지키기", "규칙 지키기", "악성 댓글 달기"], correct: 3 },
+
+  { q: "'친환경 도시'와 거리가 먼 모습은?",
+    a: ["나무와 공원이 많다", "대중교통이 잘 발달했다", "쓰레기 분리수거가 잘 된다", "공기를 더럽히는 공장이 매우 많다"], correct: 3 },
+  { q: "'온라인 설문조사'에 참여할 때 조심해야 할 점은?",
+    a: ["친구 이름 쓰기", "개인정보를 함부로 쓰지 않기", "아무 정보나 입력하기", "장난으로 엉터리 답 쓰기"], correct: 1 },
+  { q: "'분리배출 요일제'의 목적은?",
+    a: ["쓰레기 양을 줄이고 재활용을 늘리기 위해", "쓰레기를 숨기기 위해", "쓰레기를 모아 산 만들기 위해", "쓰레기를 더 만들기 위해"], correct: 0 },
+  { q: "'로봇 청소기'와 관련 깊은 기술은?",
+    a: ["길 찾기 센서와 인공지능", "요리 레시피", "음악 악보", "미술 교과서"], correct: 0 },
+  { q: "'드론'이 할 수 있는 일과 거리가 먼 것은?",
+    a: ["공중 촬영", "물건 배달", "구조 활동 도움", "밥 대신 먹어 주기"], correct: 3 },
+  { q: "'스마트팜'은 어떤 농장일까?",
+    a: ["동물이 많은 농장", "정보통신기술(ICT)을 이용해 자동으로 관리하는 농장", "사람이 전혀 없는 농장", "도시 한가운데 있는 농장"], correct: 1 },
+  { q: "'리사이클 아트'는?",
+    a: ["새 물감만 사용하는 그림", "재활용품으로 만드는 미술", "비싼 재료만 쓰는 미술", "색깔을 한 가지만 쓰는 미술"], correct: 1 },
+  { q: "'도시 열섬 현상'이란?",
+    a: ["도시가 바다로 변하는 것", "도시의 기온이 주변보다 높아지는 현상", "도시가 갑자기 사라지는 것", "도시가 얼어붙는 것"], correct: 1 },
+  { q: "'에듀테크'는 어떤 말일까?",
+    a: ["교육 + 기술이 합쳐진 말", "교육 + 텐트", "에너지 + 기술", "에너지 + 교육"], correct: 0 },
+  { q: "우리가 이런 시사·생활 상식을 배우는 가장 큰 이유는?",
+    a: ["시험 점수만 올리려고", "친구를 이기려고", "세상을 이해하고 바르게 살아가기 위해", "심심해서"], correct: 2 }
+];
+원하는 문제만 골라 쓰고 싶으면 QUIZ_SISA.slice(0, 20) 이런 식으로 잘라 쓰면 되고,
+지금 게임 코드의 QUIZ_DATA 자리에 그냥 이 배열을 넣어도 바로 동작할 거예요.
+
+
+
+
+
+선택된 파일 없음선택된 파일 없음
+ChatGPT는 실수를 할 수 있습니다. 중요한 정보는 재차 확인하세요. 쿠키 기본 설정을 참고하세요.
